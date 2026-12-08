@@ -113,6 +113,36 @@ recorridos (gira más para ver los costados), 3 planas (este y las dos mitades
 del tabique), 2 irregulares (un trazo largo que une varias paredes del
 perímetro, y los escombros) y los 2 obstáculos.
 
+### Casa amueblada (`16_casa_obstaculos`)
+
+`ESCENARIO=16_casa_obstaculos ./launch_sim_gazebo.sh`: la misma casa con
+mesa baja (0.8 m, por debajo del vuelo), estante, barril, columna fina, cajas
+apiladas, dos columnas, escombros, un muro en L y una pila de cajas. Hay pasos
+de sólo 1.4 m entre muebles.
+
+En Gazebo (lidar, `POSICION=vision`): `DONE`, 89 % del área, 69 m, vuelve y
+aterriza en el despegue; despeje mínimo 0.52 m (radio del dron: 0.45 m).
+Detecta la mesa baja, el barril, las columnas, el estante (plano), la pila de
+cajas, el muro en L y los escombros.
+
+![Panel al terminar la casa amueblada en Gazebo](img/panel_casa_obstaculos.png)
+
+Este mapa sacó a la luz dos errores, ya arreglados (ver
+docs/evasion-entornos-reales.md):
+
+- **Objetos bajos borrados**: con el dron a 1.6 m el lidar deja de ver una
+  caja de 1.2 m a menos de ~4 m (sus haces pasan por encima y chocan la pared
+  del fondo), y esos rayos la "vaciaban" del mapa. El dron terminaba pasando
+  **por encima de la caja a 0.4 m**. Ahora la grilla guarda la altura de lo
+  visto en cada celda y un rayo que la cruzó por encima no la vacía
+  (`map.pass_over_margin`).
+- **"Rodeado" entre muebles**: el VFH agranda cada obstáculo angularmente y,
+  con algo a menos de 4 m en todas las direcciones, veía todo tapado aunque
+  hubiera un hueco de 1.4 m: el regreso fallaba y aterrizaba donde estaba.
+  Ahora, si todo se ve tapado, avanza despacio (0.4 m/s) por el rumbo más
+  cercano al objetivo donde el cuerpo del dron entra de verdad
+  (`avoid.creep_min_travel`, `avoid.creep_speed`).
+
 Otros mundos: cualquier escenario sirve (`ESCENARIO=06_habitacion`). Para uno
 propio, copiar un YAML de `src/uav_sim/scenarios/` (paredes, cajas, cilindros,
 paredes irregulares/dentadas/curvas; ver `scenario.py`) y poner su nombre.

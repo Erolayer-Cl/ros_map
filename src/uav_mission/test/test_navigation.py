@@ -111,9 +111,26 @@ class AvoidanceTest(unittest.TestCase):
         self.assertLessEqual(abs(math.degrees(cmd.direction)), 60)
 
     def test_surrounded_is_blocked(self):
-        cmd = self.avoider.update(np.full(72, 1.5), 0.0, 10.0, 0.0)
+        # Anillo a 1.2 m: no hay hacia dónde avanzar ni despacio (radio + margen
+        # = 0.95 m deja 0.25 m, menos que creep_min_travel).
+        cmd = self.avoider.update(np.full(72, 1.2), 0.0, 10.0, 0.0)
         self.assertTrue(cmd.blocked)
         self.assertIsNone(cmd.direction)
+
+    def test_creeps_through_gap_the_vfh_sees_closed(self):
+        # Todo a 1.5 m salvo un hueco de 25° al frente: el agrandado angular
+        # (±39° a 1.5 m) lo tapa, pero el dron entra por el corredor: tiene que
+        # avanzar despacio por ahí en vez de quedar "rodeado" (caso 16).
+        ranges = np.full(72, 1.5)
+        ranges[[70, 71, 0, 1, 2]] = np.inf
+        cmd = self.avoider.update(ranges, 0.0, 10.0, 0.0)
+        self.assertFalse(cmd.blocked)
+        self.assertTrue(cmd.creep)
+        self.assertAlmostEqual(cmd.direction, 0.0, delta=math.radians(6))
+        self.assertLessEqual(cmd.max_speed, self.avoider.cfg.creep_speed)
+        # Desactivado: vuelve a ser "rodeado".
+        self.avoider.cfg.creep_min_travel = 0.0
+        self.assertTrue(self.avoider.update(ranges, 0.0, 10.0, 0.0).blocked)
 
 
 class BrakingTest(unittest.TestCase):

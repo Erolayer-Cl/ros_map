@@ -68,7 +68,7 @@ def merge_sectors(sector_list):
 def free_ray_ends(sensor_ne, hits_ne, n_bins=360, no_hit_range=0.0,
                   fov_center=0.0, fov=2.0 * math.pi, max_range=40.0,
                   neighbor_bins=3, margin=0.3, grazing_margin=0.15, max_shorten=2.0,
-                  split=False):
+                  split=False, hit_heights=None):
     """Extremos de los rayos de espacio libre para la grilla 2D.
 
     Para cada sector fino (vistos desde el sensor): si hay impactos, el rayo
@@ -94,17 +94,26 @@ def free_ray_ends(sensor_ne, hits_ne, n_bins=360, no_hit_range=0.0,
     que otros rayos marcaron como ocupadas. Se estima la incidencia con los
     impactos de los sectores vecinos (la tangente de la superficie) y el rayo
     libre se acorta `grazing_margin / sin(incidencia)` (hasta `max_shorten`).
+
+    `hit_heights` (N,), con `split=True`: altura de cada impacto. Se devuelve
+    además la altura del impacto que define cada rayo con eco (tercer valor),
+    para que la grilla sepa por dónde pasó el rayo (ver
+    OccupancyGrid2D.update, `pass_over_margin`).
     """
+    heights_in = None if hit_heights is None else np.asarray(hit_heights, dtype=float).reshape(-1)
     sensor = np.asarray(sensor_ne, dtype=float).reshape(2)
     hits = np.asarray(hits_ne, dtype=float).reshape(-1, 2)
     increment = 2.0 * math.pi / n_bins
     nearest = np.full(n_bins, INF)
     nearest_pt = np.zeros((n_bins, 2))
+    nearest_h = np.full(n_bins, np.nan)
     if hits.shape[0]:
         rel = hits - sensor
         dist = np.hypot(rel[:, 0], rel[:, 1])
         keep = (dist > 1e-3) & (dist <= max_range)
         rel, dist, hits = rel[keep], dist[keep], hits[keep]
+        if heights_in is not None:
+            heights_in = heights_in[keep]
         if hits.shape[0]:
             idx = sector_index(np.arctan2(rel[:, 1], rel[:, 0]), n_bins)
             order = np.lexsort((dist, idx))       # por sector, y adentro de menor a mayor
@@ -114,6 +123,16 @@ def free_ray_ends(sensor_ne, hits_ne, n_bins=360, no_hit_range=0.0,
             winners = order[first]
             nearest[idx[winners]] = dist[winners]
             nearest_pt[idx[winners]] = hits[winners]
+            if heights_in is not None:
+                # La MÁS BAJA de las alturas que llegan a esa superficie (a
+                # menos de 0.3 m del impacto más cercano): un lidar tiene varios
+                # canales en cada rumbo y el que baja es el que prueba que lo
+                # que había más abajo (una persona que se fue) ya no está. Con
+                # una altura cualquiera quedaban fantasmas (QA 7d).
+                low = np.full(n_bins, np.inf)
+                near = dist <= nearest[idx] + 0.3
+                np.minimum.at(low, idx[near], heights_in[near])
+                nearest_h[idx[winners]] = low[idx[winners]]
 
     hit_bins = np.nonzero(np.isfinite(nearest))[0]
     hit_ends = nearest_pt[hit_bins]
@@ -157,6 +176,8 @@ def free_ray_ends(sensor_ne, hits_ne, n_bins=360, no_hit_range=0.0,
         # (rayos con impacto, rayos "sin retorno"): la grilla trata los segundos
         # como evidencia débil (ver OccupancyGrid2D.update, `weak_ends_ne`).
         weak = ends[1] if len(ends) > 1 else np.zeros((0, 2))
+        if heights_in is not None:
+            return ends[0], weak, nearest_h[hit_bins]
         return ends[0], weak
     return np.vstack(ends) if ends else np.zeros((0, 2))
 

@@ -89,6 +89,8 @@ class MapperConfig:
     walls: dict = field(default_factory=dict)   # kwargs para WallExtractor
     trajectory_step: float = 0.3      # m entre puntos guardados de la trayectoria
     weak_protect_sec: float = 2.0     # s: un rayo sin eco no vacía celdas con impactos recientes
+    pass_over_margin: float = 0.15    # m: un rayo que pasó más arriba que esto sobre lo visto en
+    #                                   una celda no la vacía (objetos bajos; 0 = desactivado)
     traversed_radius: float = 0.8     # m alrededor del camino recorrido que se dan por
     #                                   conocidos si nadie los vio (0 = no)
 
@@ -117,6 +119,9 @@ class MapperConfig:
             out.append('sector_band_below/above no pueden ser negativos')
         if not self.hit_logodds > 0 > self.miss_logodds:
             out.append('hit_logodds tiene que ser > 0 y miss_logodds < 0')
+        if not (isinstance(self.pass_over_margin, (int, float))
+                and math.isfinite(self.pass_over_margin) and self.pass_over_margin >= 0):
+            out.append(f'pass_over_margin = {self.pass_over_margin}: tiene que ser >= 0')
         if self.no_hit_free_range < 0 or self.traversed_radius < 0:
             out.append('no_hit_free_range y traversed_radius no pueden ser negativos')
         if self.self_filter_box is not None:
@@ -189,7 +194,8 @@ class WallMapper:
         self.grid = OccupancyGrid2D(resolution=c.resolution, initial_size=c.initial_size,
                                     max_size=c.max_size, hit_logodds=c.hit_logodds,
                                     miss_logodds=c.miss_logodds,
-                                    weak_protect_sec=c.weak_protect_sec)
+                                    weak_protect_sec=c.weak_protect_sec,
+                                    pass_over_margin=c.pass_over_margin)
         self.voxels = VoxelMap3D(resolution=c.voxel_resolution)
         wall_kwargs = dict(resolution=c.resolution)
         wall_kwargs.update(c.walls or {})
@@ -379,13 +385,16 @@ class WallMapper:
             floor = c.min_height + horiz * math.tan(math.radians(c.floor_slope_deg))
         in_band = (heights >= floor) & (heights <= top)
         hits_ne = pts[in_band, :2]
+        hits_h = heights[in_band]
         fov = math.radians(c.sensor_fov_deg if fov_deg is None else float(fov_deg))
         ends = free_ray_ends(origin[:2], hits_ne, n_bins=c.free_ray_bins,
                              no_hit_range=0.0 if starved else c.no_hit_free_range,
                              fov_center=sensor_heading, fov=fov,
                              max_range=c.max_range, neighbor_bins=c.free_ray_neighbors,
-                             split=True)
-        self.grid.update(origin[:2], hits_ne, ends[0], stamp=float(stamp), weak_ends_ne=ends[1])
+                             split=True, hit_heights=hits_h)
+        self.grid.update(origin[:2], hits_ne, ends[0], stamp=float(stamp), weak_ends_ne=ends[1],
+                         hit_heights=hits_h, sensor_height=self.home_down - origin[2],
+                         end_heights=ends[2])
         self.voxels.insert(pts[heights >= c.voxel_min_height], sensor_origin=origin,
                            stamp=float(stamp))
         if c.forget_after > 0.0 and float(stamp) - self._last_forget >= c.forget_period:

@@ -21,10 +21,10 @@ Veredictos: PASA, AVISO (terminó sin choque pero con despeje < 0.6 m, lento o
 con el mapa impreciso) y FALLA (choque al radio real del dron, objetivo no
 alcanzado, trabado o fantasmas en el mapa). Resultados en `qa/resultados/`.
 
-Estado al último commit: 61/65 sin falla, 0 choques. Fallan, como límites
+Estado al último commit: 62/65 sin falla, 0 choques. Fallan, como límites
 conocidos: puertas de 1.2 m (2a, 2f; 15 cm por lado con un dron de 0.9 m), el
-rastro de una caja que se detuvo y se fue lejos del camino (7b) y la cámara
-configurada como lidar (9d, sin campo de visión: tarda y se queda quieta 28 s).
+rastro de una caja que se detuvo y se fue lejos del camino (7b). La cámara
+configurada como lidar (9d) pasa desde el paso lento entre obstáculos.
 
 ## Robustez (`qa/fuzz`, `qa/nodos`)
 

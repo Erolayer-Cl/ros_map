@@ -151,7 +151,8 @@ class ConfigValidationTest(unittest.TestCase):
                     {'map_mission.area': [10.0, 0.0, 0.0, 5.0]},
                     {'safety.geofence': [0.0, 0.0, 1.0]},
                     {'nav.yaw_mode': 'loco'}, {'cruise_speed': float('nan')},
-                    {'avoid.stop_distance': 0.5}):
+                    {'avoid.stop_distance': 0.5},
+                    {'avoid.creep_speed': 0.0}, {'avoid.creep_min_travel': -1.0}):
             errors, _ = self.check(**bad)
             self.assertTrue(errors, f'{bad} debería ser un error')
 

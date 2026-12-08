@@ -111,6 +111,34 @@ class GridTest(unittest.TestCase):
                         weak_ends_ne=weak)
         self.assertLess(grid.snapshot().value_at(5.05, 0.05), 65)
 
+    def test_rays_passing_over_a_low_object_do_not_erase_it(self):
+        """Caja de 1.2 m a 3 m y el sensor a 1.75 m: de cerca los haces pasan
+        por encima y chocan la pared del fondo. No tienen que borrar la caja
+        (caso 16: el dron terminaba pasando por encima a 0.4 m)."""
+        box = np.array([[3.0, 0.0]])
+        wall = np.array([[10.0, 0.0]])
+        for margin, kept in ((0.15, True), (0.0, False)):
+            grid = OccupancyGrid2D(resolution=0.15, initial_size=30.0, pass_over_margin=margin)
+            grid.update((0.0, 0.0), box, box, stamp=0.0, hit_heights=[1.2],
+                        sensor_height=1.75, end_heights=[1.2])
+            self.assertGreaterEqual(grid.snapshot().value_at(3.0, 0.0), 65)
+            for k in range(1, 40):      # 4 s viendo la pared del fondo a 1.5 m de alto
+                grid.update((0.0, 0.0), wall, wall, stamp=0.1 * k, hit_heights=[1.5],
+                            sensor_height=1.75, end_heights=[1.5])
+            value = grid.snapshot().value_at(3.0, 0.0)
+            if kept:
+                self.assertGreaterEqual(value, 65, 'el rayo pasó por arriba: la caja sigue')
+            else:
+                self.assertLess(value, 65, 'margen 0 = comportamiento anterior (se borra)')
+        # Un rayo que cruza la caja A SU ALTURA (la caja se fue) sí la vacía.
+        grid = OccupancyGrid2D(resolution=0.15, initial_size=30.0)
+        grid.update((0.0, 0.0), box, box, stamp=0.0, hit_heights=[1.2],
+                    sensor_height=1.75, end_heights=[1.2])
+        for k in range(1, 40):
+            grid.update((0.0, 0.0), wall, wall, stamp=0.1 * k, hit_heights=[0.3],
+                        sensor_height=0.5, end_heights=[0.3])
+        self.assertLess(grid.snapshot().value_at(3.0, 0.0), 65)
+
     def test_traversed_space_becomes_known_without_erasing_walls(self):
         grid = OccupancyGrid2D(resolution=0.15, initial_size=10.0)
         wall = np.array([[0.45, 0.0]])

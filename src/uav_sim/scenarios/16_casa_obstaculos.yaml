@@ -1,0 +1,131 @@
+# Caso 16 (Gazebo): la casa cerrada del caso 15 amueblada. Mismo perímetro de
+# 18 x 12 m y el mismo tabique con puerta de 2.4 m, pero con muchos más
+# obstáculos de distintas formas y alturas:
+#   - ambiente sur: caja, mesa BAJA (0.8 m, por debajo del vuelo), estante
+#     contra la pared este, barril, columna fina y cajas apiladas cerca de la
+#     puerta;
+#   - ambiente norte: dos columnas, escombros contra el muro oeste, un muro en L
+#     que arma un rincón contra la pared este, una pila de cajas alta y una
+#     pared curva (macetero) en la esquina noroeste.
+# Los pasos libres entre obstáculos son de 2 m o más (el dron mide 0.9 m con
+# hélices). El dron despega en (0, 0), explora por fronteras y vuelve.
+nombre: 16_casa_obstaculos
+descripcion: Casa cerrada 18 x 12 m amueblada (mesas, estante, columnas, cajas, escombros, muro en L, pared curva).
+objetos:
+  # --- perímetro (cerrado), igual que el caso 15 ---
+  - tipo: pared            # sur
+    desde: [-2.0, -6.0]
+    hasta: [-2.0, 6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared            # norte
+    desde: [16.0, -6.0]
+    hasta: [16.0, 6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared            # oeste
+    desde: [-2.0, -6.0]
+    hasta: [16.0, -6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared            # este
+    desde: [-2.0, 6.0]
+    hasta: [16.0, 6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared
+    nombre: tabique_oeste
+    desde: [7.0, -6.0]
+    hasta: [7.0, -1.2]
+    alto: 3.0
+    espesor: 0.2
+  - tipo: pared
+    nombre: tabique_este
+    desde: [7.0, 1.2]
+    hasta: [7.0, 6.0]
+    alto: 3.0
+    espesor: 0.2
+  # --- ambiente sur ---
+  - tipo: caja
+    nombre: caja
+    centro: [3.0, 3.8]
+    tamano: [1.2, 1.2, 1.2]
+  - tipo: caja
+    nombre: mesa_baja         # más baja que la altura de vuelo: igual tiene que aparecer
+    centro: [4.0, -3.6]
+    tamano: [1.6, 0.9, 0.8]
+  - tipo: pared
+    nombre: estante           # mueble alto contra la pared este
+    desde: [-0.5, 5.45]
+    hasta: [1.7, 5.45]
+    alto: 2.0
+    espesor: 0.45
+  - tipo: cilindro
+    nombre: barril
+    centro: [-0.6, -4.2]
+    radio: 0.35
+    alto: 1.0
+  - tipo: cilindro
+    nombre: columna_fina
+    centro: [2.2, -1.2]
+    radio: 0.15
+    alto: 3.0
+  - tipo: caja
+    nombre: cajas_apiladas
+    centro: [5.4, 3.0]
+    tamano: [0.8, 0.8, 1.8]
+  # --- ambiente norte ---
+  - tipo: cilindro
+    nombre: columna
+    centro: [11.5, 2.5]
+    radio: 0.3
+    alto: 3.0
+  - tipo: cilindro
+    nombre: columna_2
+    centro: [11.5, -1.5]
+    radio: 0.3
+    alto: 3.0
+  - tipo: pared_irregular
+    nombre: escombros
+    desde: [9.0, -5.3]
+    hasta: [13.0, -5.3]
+    alto: 2.4
+    espesor: 0.5
+    rugosidad: 0.35
+    tramo: 1.0
+    semilla: 3
+  - tipo: pared
+    nombre: muro_L_a          # muro en L: arma un rincón contra la pared este
+    desde: [9.0, 3.6]
+    hasta: [9.0, 5.9]
+    alto: 2.5
+    espesor: 0.2
+  - tipo: pared
+    nombre: muro_L_b
+    desde: [9.0, 3.6]
+    hasta: [10.2, 3.6]
+    alto: 2.5
+    espesor: 0.2
+  - tipo: caja
+    nombre: pila_de_cajas
+    centro: [14.3, 0.8]
+    tamano: [1.0, 1.4, 2.2]
+  - tipo: pared_curva
+    nombre: macetero           # cuarto de círculo en la esquina noroeste
+    centro: [16.0, -6.0]
+    radio: 1.8
+    desde_deg: 90
+    hasta_deg: 180
+    alto: 1.0
+    espesor: 0.25
+mision:
+  tipo: mapeo
+  altura: 1.6
+  area: [-2.5, -6.5, 16.5, 6.5]
+  estrategia: frontier
+esperado:
+  paredes_planas_min: 4
+  paredes_irregulares_min: 1
+  obstaculos_min: 4
+  cobertura_min: 0.75
+  estado_final: DONE

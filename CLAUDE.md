@@ -62,7 +62,7 @@ Consecuencias para este stack:
 ./run_tests.sh rapido     # unitarias, segundos, sin ROS (python3 + numpy + pyyaml)
 ./run_tests.sh robustez   # fuzzer + los 3 nodos sobre un ROS falso con basura en vuelo
 ./run_tests.sh            # + 6 escenarios de lazo cerrado
-TODOS=1 ./run_tests.sh    # los 14 escenarios (~3 min)
+TODOS=1 ./run_tests.sh    # los 16 escenarios (~3 min)
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m uav_sim.closed_loop --escenario 06_habitacion -v
 ```
 
@@ -109,6 +109,15 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   `px4-param set` después del arranque (el airframe lo pisa). Con GPS simulado
   el EKF deriva 0.1–0.3 m y las paredes salen todas irregulares: por eso
   `POSICION=vision` (odometría de Gazebo como visión externa) es el default.
+
+- Objetos bajos (caso 16): la grilla guarda la altura de lo visto (`top`) y un
+  rayo que pasó > `pass_over_margin` por encima no vacía la celda; la altura
+  del rayo es la del canal MÁS BAJO que llegó a esa superficie (con otra quedaba
+  el fantasma de una persona, QA 7d). Sin esto el dron pasaba sobre una caja
+  de 1.2 m a 0.4 m.
+- VFH entre muebles: con todo tapado, `_creep` avanza despacio por un corredor
+  donde el dron entra (`creep_min_travel`); su tope de velocidad no se
+  recalcula con `stop_distance` (daba 0 y el dron quedaba quieto).
 
 - Hardening (docs/hardening.md): NaN es "no sé", nunca "libre" (`inf` sí es
   libre). Todo nodo hereda `GuardedNodeMixin` ANTES que `Node` (una excepción
@@ -201,6 +210,8 @@ Estado:
   `15_casa_cerrada`, `launch_sim_gazebo.sh`, paquete `uav_dashboard`. Probado
   con ROS 2 real (Humble y Jazzy) y Gazebo Harmonic + PX4 v1.17 SITL: mapeo
   completo con lidar (5 planas, 87 %) y con cámara (3 planas, 83 %).
+  `16_casa_obstaculos` (casa amueblada): DONE en offline y en Gazebo (89 %,
+  despeje 0.52 m). QA ahora 62/65, 0 choques.
 - Pendiente: probar en Unreal y en vuelo.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre

@@ -118,6 +118,7 @@ compilado, `MicroXRCEAgent` y `ros_gz_bridge`):
 
 ```bash
 ./launch_sim_gazebo.sh                    # casa cerrada + x500 con lidar 3D + panel
+ESCENARIO=16_casa_obstaculos ./launch_sim_gazebo.sh   # la casa amueblada
 # abrir http://localhost:8080/ y apretar "Mapear área"
 SENSOR=depth ./launch_sim_gazebo.sh       # cámara de profundidad al frente
 ```
@@ -240,7 +241,7 @@ src/
 │   └── config/          mission.yaml
 ├── uav_dashboard/       panel de control HTTP: dashboard_core (servidor, sin ROS) + dashboard_node + web/
 └── uav_sim/             escenarios, world (lidar simulado), closed_loop, fake_px4_world, spawn_unreal, gazebo_world
-    ├── scenarios/       01_pared_plana … 15_casa_cerrada
+    ├── scenarios/       01_pared_plana … 16_casa_obstaculos
     ├── gazebo/          mundos .sdf generados, modelos x500_lidar3d y x500_depth_vio, bridge.yaml
     └── airsim/          settings.json de Cosys-AirSim con lidar
 docs/                    sensores, casos de prueba Unreal, arquitectura, Jetson + PX4 1.17

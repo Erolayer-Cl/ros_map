@@ -134,6 +134,7 @@ class MapperNode(GuardedNodeMixin, Node):
             forget_after=p('map.forget_after').value,
             forget_max_hits=p('map.forget_max_hits').value,
             weak_protect_sec=p('map.weak_protect_sec').value,
+            pass_over_margin=p('map.pass_over_margin').value,
             traversed_radius=p('map.traversed_radius').value,
             walls={k: p(f'walls.{k}').value for k in WALL_PARAMS},
         )
@@ -241,6 +242,7 @@ class MapperNode(GuardedNodeMixin, Node):
         d('map.sensor_fov_deg', 360.0)
         d('map.min_range', 0.5)
         d('map.weak_protect_sec', 2.0)   # s: rayos sin eco no vacían celdas vistas hace menos
+        d('map.pass_over_margin', 0.15)   # m: rayos que pasan por encima de un objeto bajo no lo borran
         d('map.traversed_radius', 0.8)   # m alrededor del camino recorrido que se dan por conocidos
         # Caja del propio dron, cuerpo FRD [xmin, xmax, ymin, ymax, zmin, zmax]
         # (z+ abajo). Medir: hélices, patas, mástil. [] = sin filtro.

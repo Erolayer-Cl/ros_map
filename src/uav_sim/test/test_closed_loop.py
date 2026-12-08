@@ -18,7 +18,8 @@ from uav_sim.scenario import list_scenarios, load_scenario  # noqa: E402
 # Todos los escenarios tardan unos minutos; por defecto se corren los más
 # representativos. ROS_MAP_TODOS=1 corre todos.
 QUICK = ['01_pared_plana', '02_pared_irregular', '05_trampa_U', '06_habitacion',
-         '07_pared_inclinada', '14_entorno_real', '15_casa_cerrada']
+         '07_pared_inclinada', '14_entorno_real', '15_casa_cerrada',
+         '16_casa_obstaculos']
 
 
 class ClosedLoopTest(unittest.TestCase):

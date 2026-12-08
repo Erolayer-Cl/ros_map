@@ -100,6 +100,8 @@ DEFAULTS = {
     'avoid.narrow_emergency_distance': 0.5, # m de huida en un paso angosto (> radio)
     'avoid.emergency_distance': 0.7,    # < radio + margen: si no, bordear dispara la huida
     'avoid.escape_speed': 0.75,         # m/s al alejarse (ArduPilot AVOID_BACKUP_SPD)
+    'avoid.creep_min_travel': 0.4,      # m: con todo tapado, avanzar despacio si entra (0 = no)
+    'avoid.creep_speed': 0.4,           # m/s en ese modo
     'avoid.seen_timeout': 1.0,          # s: un sector no mirado en este tiempo es desconocido
     'avoid.fov_check_deg': 20.0,        # ± grados alrededor del avance que tienen que estar vistos
     'avoid.max_decel': 1.0,             # m/s² supuestos para frenar (ArduPilot: ≤ 1)
@@ -170,12 +172,13 @@ def validate_params(p):
                  'takeoff_altitude', 'plan.resolution', 'avoid.robot_radius',
                  'avoid.max_decel', 'avoid.sensor_timeout', 'avoid.escape_speed',
                  'map_mission.altitude', 'scan.yaw_rate', 'nav.max_yaw_rate',
-                 'nav.pose_timeout', 'plan.narrow_speed'):
+                 'nav.pose_timeout', 'plan.narrow_speed', 'avoid.creep_speed'):
         if not num(name) > 0.0:
             errors.append(f'{name} = {p(name)}: tiene que ser > 0')
     for name in ('avoid.safety_margin', 'avoid.latency', 'avoid.trigger_hold',
                  'avoid.emergency_hold', 'nav.pose_loss_land_after',
-                 'avoid.sensor_loss_land_after', 'nav.max_tracking_error'):
+                 'avoid.sensor_loss_land_after', 'nav.max_tracking_error',
+                 'avoid.creep_min_travel'):
         if not num(name) >= 0.0:
             errors.append(f'{name} = {p(name)}: no puede ser negativo')
 
@@ -379,6 +382,8 @@ class MissionCore:
             stop_distance=self.p('avoid.stop_distance'),
             emergency_distance=self.p('avoid.emergency_distance'),
             escape_speed=self.p('avoid.escape_speed'),
+            creep_min_travel=self.p('avoid.creep_min_travel'),
+            creep_speed=self.p('avoid.creep_speed'),
             max_decel=self.p('avoid.max_decel'),
             latency=self.p('avoid.latency'))
 
@@ -1264,8 +1269,13 @@ class MissionCore:
                 else:
                     # Tope físico en la dirección que de verdad se va a seguir
                     # (durante el debounce puede no ser la que propuso el VFH).
-                    self._ahead, cap = self.avoider.limit_for(
-                        self._sectors, direction, age, self._sectors_range)
+                    if cmd.creep and direction == cmd.direction:
+                        # Paso lento entre obstáculos: el tope ya viene calculado
+                        # con radio + margen; con `stop_distance` (1.3 m) daría 0.
+                        self._ahead, cap = cmd.ahead, cmd.max_speed
+                    else:
+                        self._ahead, cap = self.avoider.limit_for(
+                            self._sectors, direction, age, self._sectors_range)
                     self._fov_scale = self._fov_factor(seen, direction)
                     if self._fov_scale < 1.0:
                         cap = min(cap, cruise * self._fov_scale)

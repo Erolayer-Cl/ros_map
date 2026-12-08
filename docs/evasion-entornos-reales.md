@@ -170,6 +170,21 @@ La **huida de emergencia sólo la dispara el sensor en vivo**
 - **Olvido de lo efímero** (`map.forget_after`, desactivado por defecto; 10 s
   recomendado con gente o vehículos): celdas y vóxeles vistos en pocas nubes
   que no se volvieron a ver.
+- **Objetos bajos** (`map.pass_over_margin` = 0.15 m, `occupancy.py`): la
+  grilla 2D guarda la altura del impacto más alto de cada celda y la altura de
+  cada rayo libre (recto del sensor al impacto, con el canal MÁS BAJO que llegó
+  a esa superficie). Un rayo que cruzó una celda más de 0.15 m por encima de lo
+  visto ahí no la vacía. Antes, con el dron a 1.6 m, una caja de 1.2 m se
+  borraba al acercarse (el lidar de −7° deja de verla a < 4 m) y el dron pasó
+  por encima a 0.4 m (`16_casa_obstaculos`). Con la altura del canal más alto
+  quedaba el fantasma de una persona que se fue (QA 7d); con el más bajo, no.
+- **Paso lento entre muebles** (`avoid.creep_min_travel` 0.4 m,
+  `avoid.creep_speed` 0.4 m/s, `avoidance.py`): si el agrandado angular tapa
+  todos los sectores, el VFH avanza por el rumbo visto más cercano al objetivo
+  (≤ 120°) donde la prueba de corredor con radio + margen deja al menos 0.4 m;
+  el tope de velocidad sale de ese corredor y no de `stop_distance` (que daba
+  0). Antes, en `16_casa_obstaculos` el regreso quedaba "rodeado" con un hueco
+  de 1.4 m al lado y aterrizaba donde estaba. Con esto: QA 62/65 (antes 61/65).
 
 ### 2.8 Simulación de entorno real — `uav_sim`
 

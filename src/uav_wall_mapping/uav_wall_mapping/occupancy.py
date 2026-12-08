@@ -66,7 +66,8 @@ class OccupancyGrid2D:
     def __init__(self, resolution=0.15, initial_size=40.0, max_size=400.0,
                  hit_logodds=0.85, miss_logodds=-0.4, min_logodds=-2.0,
                  max_logodds=3.5, occupied_threshold=0.65, free_threshold=0.35,
-                 grow_step=10.0, occupied_miss_scale=0.3, weak_protect_sec=2.0):
+                 grow_step=10.0, occupied_miss_scale=0.3, weak_protect_sec=2.0,
+                 pass_over_margin=0.15):
         self.resolution = float(resolution)
         self.max_cells = int(math.ceil(max_size / self.resolution))
         self.grow_cells = max(1, int(math.ceil(grow_step / self.resolution)))
@@ -85,6 +86,14 @@ class OccupancyGrid2D:
         # s durante los que un rayo "sin eco" no vacía una celda con impactos
         # (ver `update`, `weak_ends_ne`).
         self.weak_protect_sec = float(weak_protect_sec)
+        # m: un rayo que en esa celda iba más de esto POR ENCIMA del punto más
+        # alto que se vio ahí no la vacía. Un lidar con -7° de campo hacia
+        # abajo deja de ver una caja de 1.2 m a menos de ~4 m (con el dron a
+        # 1.6 m): sus haces pasan por arriba y chocan la pared del fondo. Sin
+        # esto la caja se borraba del mapa justo cuando el dron se acercaba, la
+        # evasión dejaba de verla y el dron pasaba por encima a 0.4 m (caso 16).
+        # <= 0 = desactivado (comportamiento anterior).
+        self.pass_over_margin = float(pass_over_margin)
 
         cells = max(2, int(math.ceil(initial_size / self.resolution)))
         cells = min(cells, self.max_cells)
@@ -103,6 +112,8 @@ class OccupancyGrid2D:
         # celda (saturado) y cuándo fue el último.
         self.hit_count = np.zeros((cells, cells), dtype=np.int16)
         self.last_hit = np.full((cells, cells), -np.inf, dtype=np.float64)
+        # Altura (sobre el despegue) del impacto más alto de cada celda.
+        self.top = np.full((cells, cells), -np.inf, dtype=np.float32)
         self.dropped_points = 0
 
     # ------------------------------------------------------------------
@@ -164,13 +175,15 @@ class OccupancyGrid2D:
         self.hit_count = np.pad(self.hit_count, ((top, bottom), (left, right)))
         self.last_hit = np.pad(self.last_hit, ((top, bottom), (left, right)),
                                constant_values=-np.inf)
+        self.top = np.pad(self.top, ((top, bottom), (left, right)), constant_values=-np.inf)
         self.origin_n -= top * self.resolution
         self.origin_e -= left * self.resolution
 
     # ------------------------------------------------------------------
     # Actualización
     # ------------------------------------------------------------------
-    def update(self, sensor_ne, hits_ne, ray_ends_ne, stamp=None, weak_ends_ne=None):
+    def update(self, sensor_ne, hits_ne, ray_ends_ne, stamp=None, weak_ends_ne=None,
+               hit_heights=None, sensor_height=None, end_heights=None):
         """Integra una observación.
 
         `hits_ne`: puntos sólidos (N, 2) -> sus celdas suben hacia "ocupado".
@@ -179,6 +192,12 @@ class OccupancyGrid2D:
         "libre". Cada celda se actualiza una sola vez por observación aunque
         la crucen muchos rayos: si no, una celda cerca del dron se vaciaría
         cien veces más rápido que una lejana.
+
+        Alturas (opcionales, metros sobre el despegue): `hit_heights` (N,) de
+        cada impacto, `sensor_height` y `end_heights` (M,) del impacto que
+        define cada rayo con eco. Con ellas un rayo no vacía las celdas que
+        cruzó por encima de lo que se vio ahí (`pass_over_margin`); un rayo sin
+        eco se toma a la altura del sensor.
         """
         sensor = np.asarray(sensor_ne, dtype=float).reshape(2)
         hits = np.asarray(hits_ne, dtype=float).reshape(-1, 2)
@@ -199,9 +218,24 @@ class OccupancyGrid2D:
             ok = (rows >= 0) & (rows < self.shape[0]) & (cols >= 0) & (cols < self.shape[1])
             view = self.view.reshape(-1, 2)
             np.add.at(view, hit_all, units[ok].astype(np.float32))
+            if hit_heights is not None:
+                h = np.asarray(hit_heights, dtype=np.float32).reshape(-1)[ok]
+                np.maximum.at(self.top.reshape(-1), hit_all, h)
+
+        heights_on = (self.pass_over_margin > 0.0 and sensor_height is not None
+                      and math.isfinite(float(sensor_height)))
 
         if ends.shape[0]:
-            free_flat = self._ray_cells(sensor, ends)
+            if heights_on:
+                # Altura del rayo en cada celda: recto del sensor al impacto
+                # (sin la altura del impacto, horizontal a la del sensor).
+                eh = (np.full(ends.shape[0], float(sensor_height)) if end_heights is None
+                      else np.asarray(end_heights, dtype=float).reshape(-1))
+                eh = np.where(np.isfinite(eh), eh, float(sensor_height))
+                free_flat, floor = self._ray_cells(sensor, ends, float(sensor_height), eh)
+                free_flat = self._drop_passed_over(free_flat, floor)
+            else:
+                free_flat = self._ray_cells(sensor, ends)
             if hit_flat.size:
                 free_flat = np.setdiff1d(free_flat, hit_flat, assume_unique=True)
             if free_flat.size:
@@ -219,7 +253,12 @@ class OccupancyGrid2D:
             # cable fino visto de vez en cuando, una superficie oscura o un vidrio
             # no devuelven eco en cada escaneo, y sin esto se borraban del mapa
             # entre dos detecciones (caso QA 1d_cable_fase: el dron chocaba).
-            weak_flat = self._ray_cells(sensor, weak)
+            if heights_on:
+                weak_flat, floor = self._ray_cells(sensor, weak, float(sensor_height),
+                                                   np.full(weak.shape[0], float(sensor_height)))
+                weak_flat = self._drop_passed_over(weak_flat, floor)
+            else:
+                weak_flat = self._ray_cells(sensor, weak)
             if hit_flat.size:
                 weak_flat = np.setdiff1d(weak_flat, hit_flat, assume_unique=True)
             if weak_flat.size:
@@ -313,13 +352,29 @@ class OccupancyGrid2D:
             self.dropped_points += int(np.count_nonzero(~ok))
         return rows[ok] * self.shape[1] + cols[ok]
 
-    def _ray_cells(self, sensor, ends):
-        """Celdas recorridas por los rayos sensor->extremo, sin la celda final."""
+    def _drop_passed_over(self, flat, floor):
+        """Saca las celdas con algo visto que el rayo cruzó por encima."""
+        if flat.size == 0:
+            return flat
+        top = self.top.reshape(-1)[flat]
+        over = (self.log_odds.reshape(-1)[flat] > 0.0) & np.isfinite(top) & (
+            top < floor - self.pass_over_margin)
+        return flat[~over]
+
+    def _ray_cells(self, sensor, ends, start_height=None, end_heights=None):
+        """Celdas recorridas por los rayos sensor->extremo, sin la celda final.
+
+        Con `start_height` (sensor) y `end_heights` (M,) devuelve también, por
+        celda, la menor altura a la que la cruzó un rayo (interpolada en línea
+        recta a lo largo de cada uno).
+        """
+        floors = None if start_height is None else np.asarray(end_heights, dtype=float)
         delta = ends - sensor
         lengths = np.hypot(delta[:, 0], delta[:, 1])
         keep = lengths > self.resolution
         if not np.any(keep):
-            return np.zeros(0, dtype=np.int64)
+            empty = np.zeros(0, dtype=np.int64)
+            return empty if floors is None else (empty, np.zeros(0))
         delta, lengths = delta[keep], lengths[keep]
         units = delta / lengths[:, None]
         step = self.resolution * 0.5
@@ -330,7 +385,22 @@ class OccupancyGrid2D:
         north = sensor[0] + units[:, 0:1] * t[None, :]
         east = sensor[1] + units[:, 1:2] * t[None, :]
         pts = np.column_stack((north[mask], east[mask]))
-        return np.unique(self._flat_in_bounds(pts))
+        if floors is None:
+            return np.unique(self._flat_in_bounds(pts))
+        frac = t[None, :] / lengths[:, None]
+        h_end = floors[keep][:, None]
+        ray_floor = (start_height + (h_end - start_height) * frac)[mask]
+        rows, cols = self.to_cells(pts)
+        ok = (rows >= 0) & (rows < self.shape[0]) & (cols >= 0) & (cols < self.shape[1])
+        flat = rows[ok] * self.shape[1] + cols[ok]
+        ray_floor = ray_floor[ok]
+        if flat.size == 0:
+            return flat, ray_floor
+        order = np.lexsort((ray_floor, flat))      # por celda, la menor altura primero
+        flat, ray_floor = flat[order], ray_floor[order]
+        first = np.ones(flat.size, dtype=bool)
+        first[1:] = flat[1:] != flat[:-1]
+        return flat[first], ray_floor[first]
 
     # ------------------------------------------------------------------
     # Lectura
@@ -376,6 +446,7 @@ class OccupancyGrid2D:
         self.view[:] = 0.0
         self.hit_count[:] = 0
         self.last_hit[:] = -np.inf
+        self.top[:] = -np.inf
         self.dropped_points = 0
 
 

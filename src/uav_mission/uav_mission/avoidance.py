@@ -86,6 +86,14 @@ class AvoidConfig:
     previous_weight: float = 2.0
     corridor_mode: bool = False     # paso angosto: ir derecho si el corredor está libre
     escape_speed: float = 0.75      # m/s al alejarse en una emergencia (ArduPilot AVOID_BACKUP_SPD)
+    # Sin ningún sector libre (el agrandado angular tapa todo, típico entre
+    # muebles: con algo a < 4 m en cada dirección), avanzar despacio por el
+    # rumbo más cercano al objetivo donde el cuerpo del dron entra de verdad
+    # (prueba de corredor con radio + margen) al menos `creep_min_travel` m.
+    # Antes el dron quedaba "rodeado" con salida de 1.4 m al lado y el regreso
+    # terminaba aterrizando donde estaba (caso 16). 0 = desactivado.
+    creep_min_travel: float = 0.4
+    creep_speed: float = 0.4        # m/s como máximo en ese modo
 
 
 @dataclass
@@ -99,6 +107,7 @@ class AvoidCommand:
     blocked: bool = False      # ningún sector libre
     unseen: bool = False       # bloqueado sólo porque lo libre no se está viendo: girar
     emergency: bool = False    # algo demasiado cerca: alejarse
+    creep: bool = False        # todo tapado: paso lento por un corredor donde entra (ver _creep)
     nearest: float = INF       # distancia mínima en cualquier dirección
     nearest_bearing: float = 0.0
     reason: str = ''
@@ -190,7 +199,7 @@ class VfhAvoider:
         c = self.cfg
         return max(c.stop_distance, c.robot_radius + c.safety_margin)
 
-    def free_travel(self, ranges, bearing):
+    def free_travel(self, ranges, bearing, keep=None):
         """Metros que se puede avanzar por `bearing` sin quedar a menos de
         `keep_distance()` de ningún obstáculo del corredor de avance.
 
@@ -216,9 +225,39 @@ class VfhAvoider:
         hit = (along > 0.0) & (lateral < c.robot_radius + c.safety_margin)
         if not np.any(hit):
             return INF
-        keep = self.keep_distance()
+        keep = self.keep_distance() if keep is None else float(keep)
         travel = along[hit] - np.sqrt(np.maximum(keep * keep - lateral[hit] ** 2, 0.0))
         return float(travel.min())
+
+    def _creep(self, cmd, ranges, seen, goal_bearing, data_age):
+        """Paso lento cuando el VFH ve todo tapado (ver `creep_min_travel`)."""
+        c = self.cfg
+        keep = c.robot_radius + c.safety_margin
+        best, best_cost, best_travel = None, INF, 0.0
+        for i in np.nonzero(seen)[0]:
+            b = float(self.centers[i])
+            travel = self.free_travel(ranges, b, keep=keep)
+            if travel < c.creep_min_travel:
+                continue
+            cost = angle_diff(b, goal_bearing)
+            if self._previous is not None:
+                cost += 0.4 * angle_diff(b, self._previous)
+            if cost < best_cost:
+                best, best_cost, best_travel = b, cost, travel
+        if best is None or angle_diff(best, goal_bearing) > math.radians(120.0):
+            # Nada razonable hacia adelante: mejor quieto (y que el A* replanifique).
+            return None
+        delay = c.latency + max(0.0, float(data_age))
+        cmd.direction = wrap_pi(best)
+        cmd.creep = True
+        cmd.deviated = angle_diff(best, goal_bearing) > self.increment
+        cmd.ahead = best_travel
+        cmd.max_speed = min(c.creep_speed, max_safe_speed(best_travel, c.max_decel, delay))
+        cmd.speed_scale = 1.0
+        cmd.reason = (f'entre obstáculos: avanzando despacio ({best_travel:.1f} m libres, '
+                      f'{math.degrees(angle_diff(best, goal_bearing)):.0f}° del objetivo)')
+        self._previous = cmd.direction
+        return cmd
 
     def limit_for(self, ranges, bearing, data_age=0.0, sensor_range=INF):
         """`(avance_libre, v_max)` para ir por `bearing` con sectores de esta edad.
@@ -288,6 +327,10 @@ class VfhAvoider:
             # Desvío: sólo hacia sectores libres Y vistos hace poco. Con una
             # cámara, "sin puntos" fuera del campo no quiere decir libre.
             free = np.nonzero(~blocked & seen)[0]
+            if free.size == 0 and c.creep_min_travel > 0.0:
+                crept = self._creep(cmd, ranges, seen, goal_bearing, data_age)
+                if crept is not None:
+                    return crept
             if free.size == 0:
                 cmd.blocked = True
                 cmd.max_speed = 0.0

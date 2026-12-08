@@ -127,7 +127,8 @@ class MapperConfigTest(unittest.TestCase):
         for bad in ({'resolution': 0.0}, {'sensor_fov_deg': 0.0}, {'min_range': 50.0},
                     {'min_height': 9.0}, {'sector_bins': 0}, {'miss_logodds': 0.4},
                     {'self_filter_box': (0.5, -0.5, -0.5, 0.5, -0.3, 0.3)},
-                    {'sector_timeout': float('nan')}):
+                    {'sector_timeout': float('nan')}, {'pass_over_margin': -0.1},
+                    {'pass_over_margin': float('nan')}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 WallMapper(MapperConfig(**bad))
 
