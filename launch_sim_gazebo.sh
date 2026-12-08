@@ -1,0 +1,149 @@
+#!/bin/bash
+# Simulación con Gazebo Harmonic + PX4 v1.17 SITL + este stack + panel HTTP.
+#
+#   ./launch_sim_gazebo.sh                         # casa cerrada, dron con lidar 3D
+#   SENSOR=depth ./launch_sim_gazebo.sh            # x500_depth: cámara de profundidad al frente
+#   ESCENARIO=06_habitacion ./launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
+#   HEADLESS=1 ./launch_sim_gazebo.sh              # sin ventana de Gazebo (sólo servidor)
+#   AUTO=1 ./launch_sim_gazebo.sh                  # la misión de mapeo arranca sola
+#   POSICION=gps ./launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión)
+#
+# Después: abrir http://localhost:8080/ y apretar "Mapear área" (o
+# `ros2 service call /mission/map std_srvs/srv/Trigger`). Ctrl-C para todo.
+#
+# Qué levanta (logs en $LOG_DIR):
+#   1. el mundo .sdf generado desde el escenario YAML (uav_sim.gazebo_world)
+#   2. gz sim con ese mundo
+#   3. MicroXRCEAgent udp4 -p 8888 (PX4 <-> ROS 2 por uXRCE-DDS)
+#   4. PX4 SITL en modo "standalone": se engancha al Gazebo ya abierto y crea el dron
+#   5. ros2 launch uav_sim gazebo.launch.py: puente gz->ROS del sensor, mapper,
+#      misión y panel
+#
+# Variables: PX4_DIR (por defecto <UAV_lab>/dependencias/PX4-Autopilot, ver
+# setup_workspace.sh), AGENT (MicroXRCEAgent), PANEL_PORT (8080), LOG_DIR,
+# ROS_SETUP, INSTALL_DIR (install/ de este workspace).
+set -eo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+UAV_LAB_DIR=$(cd "$SCRIPT_DIR/../.." && pwd)
+ESCENARIO="${ESCENARIO:-15_casa_cerrada}"
+SENSOR="${SENSOR:-lidar}"
+PANEL_PORT="${PANEL_PORT:-8080}"
+PX4_DIR="${PX4_DIR:-$UAV_LAB_DIR/dependencias/PX4-Autopilot}"
+AGENT="${AGENT:-MicroXRCEAgent}"
+LOG_DIR="${LOG_DIR:-/tmp/ros_map_gazebo}"
+ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
+INSTALL_DIR="${INSTALL_DIR:-$SCRIPT_DIR/install}"
+
+case "$SENSOR" in
+  lidar) MODEL=x500_lidar3d; AIRFRAME=4001 ;;   # 4001 = gz_x500 (mismo dron, otro modelo)
+  depth) MODEL=x500_depth_vio; AIRFRAME=4002 ;; # 4002 = gz_x500_depth (+ odometría)
+  *) echo "❌ SENSOR=$SENSOR: tiene que ser lidar o depth"; exit 1 ;;
+esac
+
+# Fuente de posición del EKF de PX4.
+#   vision: la pose de Gazebo (OdometryPublisher del modelo) entra como visión
+#     externa y no se usan GPS ni magnetómetro. Es lo que tendría el dron real
+#     en un interior cerrado (VIO, flujo óptico o captura de movimiento).
+#   gps: GPS + magnetómetro simulados, como al aire libre. Ojo: la posición del
+#     EKF deriva ~0.1-0.3 m y el rumbo un par de grados, y con eso las paredes
+#     del mapa salen gruesas y se clasifican irregulares (probado: 0 planas).
+POSICION="${POSICION:-vision}"
+case "$POSICION" in
+  vision) EKF_PARAMS=(PX4_PARAM_EKF2_EV_CTRL=15 PX4_PARAM_EKF2_GPS_CTRL=0
+                      PX4_PARAM_EKF2_HGT_REF=3 PX4_PARAM_EKF2_MAG_TYPE=5
+                      PX4_PARAM_EKF2_EV_DELAY=0) ;;
+  gps) EKF_PARAMS=() ;;
+  *) echo "❌ POSICION=$POSICION: tiene que ser vision o gps"; exit 1 ;;
+esac
+
+# --- entorno ---
+if [ -f "$ROS_SETUP" ]; then source "$ROS_SETUP"; fi
+if [ ! -f "$INSTALL_DIR/setup.bash" ]; then
+  echo "❌ Falta compilar el workspace: cd $SCRIPT_DIR && colcon build"
+  exit 1
+fi
+source "$INSTALL_DIR/setup.bash"
+command -v gz >/dev/null || { echo "❌ No está gz (Gazebo Harmonic). Ver docs/gazebo.md §1"; exit 1; }
+command -v "$AGENT" >/dev/null || { echo "❌ No está $AGENT (Micro-XRCE-DDS-Agent). Ver docs/gazebo.md §1"; exit 1; }
+PX4_BIN="$PX4_DIR/build/px4_sitl_default/bin/px4"
+if [ ! -x "$PX4_BIN" ]; then
+  echo "❌ No está PX4 SITL compilado en $PX4_BIN"
+  echo "   cd $PX4_DIR && make px4_sitl_default   (o PX4_DIR=/ruta/a/PX4-Autopilot $0)"
+  exit 1
+fi
+SHARE=$(ros2 pkg prefix uav_sim)/share/uav_sim
+mkdir -p "$LOG_DIR"
+
+# --- 1. mundo ---
+WORLD=$(python3 -c "from uav_sim.gazebo_world import world_name_for; print(world_name_for('$ESCENARIO'))")
+WORLD_SDF="$LOG_DIR/$WORLD.sdf"
+ros2 run uav_sim scenario_to_sdf --escenario "$ESCENARIO" -o "$WORLD_SDF" >/dev/null
+echo "🌍 Mundo '$WORLD' (escenario $ESCENARIO) -> $WORLD_SDF"
+
+# Modelos: los de PX4 (x500, x500_depth, OakD-Lite...) y x500_lidar3d de este repo.
+export GZ_SIM_RESOURCE_PATH="$SHARE/gazebo/models:$PX4_DIR/Tools/simulation/gz/models:$PX4_DIR/Tools/simulation/gz/worlds${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+
+PIDS=()
+cleanup() {
+  echo; echo "🛑 Cerrando (mission_node con SIGINT para que aterrice)..."
+  for pid in "${PIDS[@]}"; do kill -INT "$pid" 2>/dev/null || true; done
+  sleep 3
+  for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+  pkill -f "gz sim.*$WORLD_SDF" 2>/dev/null || true
+  wait 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+# --- 2. Gazebo ---
+GZ_ARGS=(-r)
+if [ "${HEADLESS:-0}" = "1" ]; then GZ_ARGS+=(-s --headless-rendering); fi
+gz sim "${GZ_ARGS[@]}" "$WORLD_SDF" > "$LOG_DIR/gazebo.log" 2>&1 &
+PIDS+=($!)
+echo -n "⏳ Esperando a Gazebo"
+for _ in $(seq 1 60); do
+  if gz topic -l 2>/dev/null | grep -q "/world/$WORLD/clock"; then break; fi
+  echo -n "."; sleep 1
+done
+echo
+gz topic -l 2>/dev/null | grep -q "/world/$WORLD/clock" || { echo "❌ Gazebo no arrancó: $LOG_DIR/gazebo.log"; exit 1; }
+
+# --- 3. agente uXRCE-DDS ---
+"$AGENT" udp4 -p 8888 > "$LOG_DIR/agent.log" 2>&1 &
+PIDS+=($!)
+
+# --- 4. PX4 SITL (standalone: el Gazebo ya está abierto) ---
+# UXRCE_DDS_SYNCT=0: en SITL el reloj de PX4 ES el tiempo simulado de Gazebo
+# (lockstep); así sus timestamps quedan en la misma base que las nubes y que
+# /clock (los nodos usan use_sim_time). Con 1 los pasa al reloj del sistema y
+# el mapa sale corrido al girar (probado).
+# Sin RC en simulación: que no haga failsafe por eso (como en settings.json de AirSim).
+(
+  cd "$PX4_DIR"
+  PX4_SYS_AUTOSTART=$AIRFRAME PX4_SIM_MODEL="gz_$MODEL" PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$WORLD" \
+  PX4_PARAM_COM_RCL_EXCEPT=4 PX4_PARAM_NAV_RCL_ACT=0 PX4_PARAM_UXRCE_DDS_SYNCT=0 \
+    exec env "${EKF_PARAMS[@]}" "$PX4_BIN" -d > "$LOG_DIR/px4.log" 2>&1
+) &
+PIDS+=($!)
+echo -n "⏳ Esperando a PX4 (EKF con posición)"
+for _ in $(seq 1 90); do
+  if ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1; then break; fi
+  echo -n "."; sleep 1
+done
+echo
+ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1 \
+  || echo "⚠️  Todavía no aparece /fmu/out/vehicle_local_position_v1: revisar $LOG_DIR/px4.log y agent.log"
+# Sin estación de tierra: NAV_DLL_ACT=0 o no arma ("No connection to the GCS").
+# No sirve PX4_PARAM_NAV_DLL_ACT=0: el airframe 4001 hace `param set-default
+# NAV_DLL_ACT 2` DESPUÉS, y como 0 era el default viejo queda en 2.
+"$PX4_DIR/build/px4_sitl_default/bin/px4-param" set NAV_DLL_ACT 0 >/dev/null 2>&1 \
+  || echo "⚠️  No se pudo poner NAV_DLL_ACT=0 (sin QGroundControl, PX4 no va a armar)"
+
+# --- 5. stack ROS + panel ---
+AUTO_ARG=false; [ "${AUTO:-0}" = "1" ] && AUTO_ARG=true
+echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en http://localhost:$PANEL_PORT/"
+ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
+  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" 2>&1 | tee "$LOG_DIR/ros.log" &
+PIDS+=($!)
+echo "📋 Logs en $LOG_DIR (gazebo.log, px4.log, agent.log, ros.log). Ctrl-C para cerrar todo."
+wait

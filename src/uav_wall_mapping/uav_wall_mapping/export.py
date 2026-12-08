@@ -39,8 +39,8 @@ HOME_COLOR = (220, 0, 0)
 # ----------------------------------------------------------------------
 # Escritores de bajo nivel
 # ----------------------------------------------------------------------
-def write_png(path, rgb):
-    """PNG RGB 8 bits sin dependencias (zlib + struct)."""
+def png_bytes(rgb, compression=6):
+    """PNG RGB 8 bits sin dependencias (zlib + struct), en memoria."""
     rgb = np.ascontiguousarray(rgb, dtype=np.uint8)
     height, width = rgb.shape[:2]
     raw = b''.join(b'\x00' + rgb[row].tobytes() for row in range(height))
@@ -50,11 +50,14 @@ def write_png(path, rgb):
         return struct.pack('>I', len(payload)) + body + struct.pack('>I', zlib.crc32(body) & 0xFFFFFFFF)
 
     header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    return b''.join((b'\x89PNG\r\n\x1a\n', chunk(b'IHDR', header),
+                     chunk(b'IDAT', zlib.compress(raw, compression)), chunk(b'IEND', b'')))
+
+
+def write_png(path, rgb):
+    """PNG RGB 8 bits sin dependencias (zlib + struct)."""
     with open(path, 'wb') as fh:
-        fh.write(b'\x89PNG\r\n\x1a\n')
-        fh.write(chunk(b'IHDR', header))
-        fh.write(chunk(b'IDAT', zlib.compress(raw, 6)))
-        fh.write(chunk(b'IEND', b''))
+        fh.write(png_bytes(rgb))
 
 
 def occupancy_to_gray(values):

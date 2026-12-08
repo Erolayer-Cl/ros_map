@@ -1,0 +1,74 @@
+# Caso 15 (Gazebo): un plano CERRADO, sin salidas. Perímetro de 18 x 12 m con
+# dos ambientes unidos por una puerta de 2.4 m, una columna, una caja y una
+# pared de escombros contra el muro oeste del ambiente norte. El dron despega
+# adentro, explora sola el área por fronteras, dibuja las paredes y vuelve.
+#
+# Es el mundo por defecto de Gazebo: `ros2 run uav_sim scenario_to_sdf` lo
+# convierte en un .sdf (src/uav_sim/gazebo/worlds/casa_cerrada.sdf).
+nombre: 15_casa_cerrada
+descripcion: Plano cerrado 18 x 12 m, dos ambientes con puerta, columna, caja y escombros.
+objetos:
+  # --- perímetro (cerrado) ---
+  - tipo: pared            # sur
+    desde: [-2.0, -6.0]
+    hasta: [-2.0, 6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared            # norte
+    desde: [16.0, -6.0]
+    hasta: [16.0, 6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared            # oeste
+    desde: [-2.0, -6.0]
+    hasta: [16.0, -6.0]
+    alto: 3.0
+    espesor: 0.25
+  - tipo: pared            # este
+    desde: [-2.0, 6.0]
+    hasta: [16.0, 6.0]
+    alto: 3.0
+    espesor: 0.25
+  # --- tabique entre los dos ambientes, puerta de 2.4 m en el centro ---
+  - tipo: pared
+    nombre: tabique_oeste
+    desde: [7.0, -6.0]
+    hasta: [7.0, -1.2]
+    alto: 3.0
+    espesor: 0.2
+  - tipo: pared
+    nombre: tabique_este
+    desde: [7.0, 1.2]
+    hasta: [7.0, 6.0]
+    alto: 3.0
+    espesor: 0.2
+  # --- ambiente sur ---
+  - tipo: caja
+    nombre: caja
+    centro: [3.0, 3.8]
+    tamano: [1.2, 1.2, 1.2]
+  # --- ambiente norte ---
+  - tipo: cilindro
+    nombre: columna
+    centro: [11.5, 2.5]
+    radio: 0.3
+    alto: 3.0
+  - tipo: pared_irregular
+    nombre: escombros
+    desde: [9.0, -5.3]
+    hasta: [15.0, -5.3]
+    alto: 2.4
+    espesor: 0.5
+    rugosidad: 0.35
+    tramo: 1.0
+    semilla: 3
+mision:
+  tipo: mapeo
+  altura: 1.6
+  area: [-2.5, -6.5, 16.5, 6.5]
+  estrategia: frontier
+esperado:
+  paredes_planas_min: 4
+  paredes_irregulares_min: 1
+  cobertura_min: 0.8
+  estado_final: DONE

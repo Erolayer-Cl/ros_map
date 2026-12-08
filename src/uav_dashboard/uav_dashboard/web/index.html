@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ros_map · panel del dron</title>
+<style>
+  :root {
+    --bg: #12161c; --panel: #1b2129; --panel2: #222a34; --line: #2f3946; --text: #e4e9ef;
+    --muted: #8d99a8; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #4c9aff;
+    --flat: #3d8bfd; --irregular: #ff9f1a; --obstacle: #e64ec8; --trail: #3fb950; --path: #22d3ee;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line); height: 48px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .badge { padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px;
+    background: var(--panel2); border: 1px solid var(--line); }
+  .badge.ok { color: var(--ok); border-color: #2c5a35; }
+  .badge.warn { color: var(--warn); border-color: #5c4a1c; }
+  .badge.bad { color: var(--bad); border-color: #6b2a28; }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: 1fr 360px; height: calc(100% - 48px); }
+  #mapwrap { position: relative; overflow: hidden; background: #0d1015; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas.drag { cursor: grabbing; }
+  .overlay { position: absolute; display: flex; gap: 6px; }
+  .overlay.tl { top: 10px; left: 10px; flex-direction: column; align-items: flex-start; }
+  .overlay.tr { top: 10px; right: 10px; }
+  .overlay.bl { bottom: 10px; left: 10px; }
+  .chip { background: rgba(27,33,41,.92); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 9px; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; }
+  .legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: #1f4f8f; border-color: #2d68b8; }
+  button.danger { background: #5a1f1d; border-color: #8a2d2a; }
+  button.small { padding: 4px 8px; font-size: 12px; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 12px; }
+  section { margin-bottom: 14px; }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+    margin: 0 0 8px; font-weight: 600; }
+  .state { font-size: 22px; font-weight: 700; }
+  .msg { color: var(--muted); min-height: 20px; margin-top: 2px; }
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .kv div { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .kv b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .kv small { color: var(--muted); font-size: 11px; }
+  .bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+  .bar > div { height: 100%; background: var(--ok); width: 0; transition: width .4s; }
+  .cmds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .cmds .wide { grid-column: span 2; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  td, th { padding: 4px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.hl { background: #26303c; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+  #events { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; color: var(--muted);
+    max-height: 160px; overflow-y: auto; background: var(--panel2); border-radius: 8px; padding: 6px 8px;
+    border: 1px solid var(--line); }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--panel2);
+    border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; display: none; z-index: 5; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
+    aside { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>ros_map · panel</h1>
+  <span class="sub" id="info"></span>
+  <span class="spacer"></span>
+  <span class="badge" id="link">sin conexión</span>
+  <span class="badge" id="sensor" title="datos de obstáculos">sensor —</span>
+  <span class="badge" id="statebadge">—</span>
+</header>
+<main>
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div class="overlay tl">
+      <div class="chip legend">
+        <span><i style="background:var(--flat)"></i>plana</span>
+        <span><i style="background:var(--irregular)"></i>irregular</span>
+        <span><i style="background:var(--obstacle)"></i>obstáculo</span>
+        <span><i style="background:var(--trail)"></i>recorrido</span>
+        <span><i style="background:var(--path)"></i>camino A*</span>
+      </div>
+      <div class="chip" id="cursor">N — · E —</div>
+    </div>
+    <div class="overlay tr">
+      <button class="small on" id="follow" title="seguir al dron">Seguir</button>
+      <button class="small" id="fit" title="ver todo el mapa">Ajustar</button>
+      <button class="small on" id="showSectors" title="sectores de obstáculos">Sectores</button>
+      <button class="small" id="png" title="descargar la imagen del mapa">PNG</button>
+    </div>
+    <div class="overlay bl"><div class="chip" id="scale">—</div></div>
+  </div>
+  <aside>
+    <section>
+      <div class="state" id="state">—</div>
+      <div class="msg" id="message"></div>
+    </section>
+    <section>
+      <h2>Vuelo</h2>
+      <div class="kv">
+        <div><small>Altura</small><b id="alt">—</b></div>
+        <div><small>Velocidad</small><b id="speed">—</b></div>
+        <div><small>Objetivo</small><b id="goal">—</b></div>
+        <div><small>Distancia al objetivo</small><b id="dgoal">—</b></div>
+        <div><small>Obstáculo más cercano</small><b id="obst">—</b></div>
+        <div><small>Distancia a casa</small><b id="dhome">—</b></div>
+      </div>
+    </section>
+    <section>
+      <h2>Mapeo</h2>
+      <div class="bar"><div id="covbar"></div></div>
+      <div class="kv" style="margin-top:6px">
+        <div><small>Cobertura</small><b id="cov">—</b></div>
+        <div><small>Fronteras abiertas</small><b id="front">—</b></div>
+        <div><small>Paredes planas / irregulares</small><b id="wcount">—</b></div>
+        <div><small>Obstáculos</small><b id="ocount">—</b></div>
+      </div>
+    </section>
+    <section>
+      <h2>Órdenes</h2>
+      <div class="cmds" id="cmds">
+        <button class="primary wide" data-cmd="map">Mapear área</button>
+        <button data-cmd="pause">Pausar</button>
+        <button data-cmd="resume">Seguir</button>
+        <button data-cmd="cancel">Volver a casa</button>
+        <button data-cmd="start">Waypoints</button>
+        <button data-cmd="map_save">Guardar mapa</button>
+        <button data-cmd="map_reset" data-confirm="¿Borrar el mapa? Se pierde todo lo mapeado.">Borrar mapa</button>
+        <button class="danger wide" data-cmd="abort" data-confirm="¿Aterrizar YA donde está?">Aterrizar YA</button>
+      </div>
+      <div class="msg" id="cmdnote"></div>
+    </section>
+    <section>
+      <h2>Paredes detectadas</h2>
+      <table><thead><tr><th>#</th><th>tipo</th><th class="num">largo</th><th class="num">alto</th><th class="num">rms</th></tr></thead>
+        <tbody id="walls"></tbody></table>
+    </section>
+    <section>
+      <h2>Eventos</h2>
+      <div id="events"></div>
+    </section>
+  </aside>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const canvas = $("map"), ctx = canvas.getContext("2d");
+const COLORS = { plana: "#3d8bfd", irregular: "#ff9f1a", obstaculo: "#e64ec8" };
+const view = { n: 0, e: 0, scale: 30, follow: true, fitted: false };
+let S = null, mapImg = null, mapVersion = -1, hoverWall = null, lastOk = 0;
+let token = new URLSearchParams(location.search).get("token") || "";
+let showSectors = true;
+
+function fmt(v, unit = "", d = 1) { return (v === null || v === undefined) ? "—" : v.toFixed(d) + unit; }
+
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  draw();
+}
+window.addEventListener("resize", resize);
+
+// mundo (norte, este) -> pixel de pantalla (CSS px); norte arriba, este a la derecha
+function toScreen(n, e) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  return [w / 2 + (e - view.e) * view.scale, h / 2 - (n - view.n) * view.scale];
+}
+function toWorld(x, y) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  return [view.n - (y - h / 2) / view.scale, view.e + (x - w / 2) / view.scale];
+}
+
+function fitView() {
+  if (!S) return;
+  let pts = [];
+  if (S.map) {
+    const m = S.map;
+    pts.push([m.origin_n, m.origin_e], [m.origin_n + m.height * m.resolution, m.origin_e + m.width * m.resolution]);
+  }
+  for (const w of S.walls) pts = pts.concat(w.points);
+  if (S.info && S.info.area) { const a = S.info.area; pts.push([a[0], a[1]], [a[2], a[3]]); }
+  if (!pts.length) return;
+  // con mapa, ajustar a lo conocido (paredes + recorrido) si hay; si no, al mapa
+  const known = S.walls.length ? S.walls.flatMap(w => w.points).concat(S.trail) : pts;
+  const use = known.length > 1 ? known : pts;
+  let n0 = Infinity, n1 = -Infinity, e0 = Infinity, e1 = -Infinity;
+  for (const [n, e] of use) { n0 = Math.min(n0, n); n1 = Math.max(n1, n); e0 = Math.min(e0, e); e1 = Math.max(e1, e); }
+  const pad = 2;
+  view.n = (n0 + n1) / 2; view.e = (e0 + e1) / 2;
+  view.scale = Math.max(2, Math.min(200, Math.min(canvas.clientWidth / (e1 - e0 + 2 * pad),
+                                                    canvas.clientHeight / (n1 - n0 + 2 * pad))));
+  view.fitted = true;
+}
+
+function drawGrid() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  let step = 1; for (const s of [1, 2, 5, 10, 20, 50]) { step = s; if (s * view.scale >= 40) break; }
+  const [n0, e0] = toWorld(0, h), [n1, e1] = toWorld(w, 0);
+  ctx.strokeStyle = "rgba(255,255,255,0.05)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let e = Math.ceil(e0 / step) * step; e <= e1; e += step) { const [x] = toScreen(0, e); ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let n = Math.ceil(n0 / step) * step; n <= n1; n += step) { const [, y] = toScreen(n, 0); ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  ctx.stroke();
+  // barra de escala
+  const px = step * view.scale;
+  $("scale").textContent = `${step} m = ${px.toFixed(0)} px · cuadrícula ${step} m`;
+}
+
+function polyline(points, color, width, dash) {
+  if (!points || points.length < 2) return;
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  points.forEach(([n, e], i) => { const [x, y] = toScreen(n, e); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke(); ctx.setLineDash([]);
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  ctx.fillStyle = "#0d1015"; ctx.fillRect(0, 0, w, h);
+  if (!S) return;
+  if (view.follow && S.pose) { view.n = S.pose.n; view.e = S.pose.e; }
+  // mapa de ocupación
+  if (S.map && mapImg && mapImg.complete) {
+    const m = S.map;
+    const [x, y] = toScreen(m.origin_n + m.height * m.resolution, m.origin_e);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(mapImg, x, y, m.width * m.resolution * view.scale, m.height * m.resolution * view.scale);
+  }
+  drawGrid();
+  // área de mapeo
+  if (S.info && S.info.area) {
+    const a = S.info.area, [x0, y0] = toScreen(a[2], a[1]), [x1, y1] = toScreen(a[0], a[3]);
+    ctx.strokeStyle = "rgba(76,154,255,.55)"; ctx.setLineDash([6, 5]); ctx.lineWidth = 1.2;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
+  }
+  // sectores de obstáculos (alrededor del dron)
+  if (showSectors && S.sectors && S.pose && S.sectors.age !== null && S.sectors.age < 2) {
+    const sec = S.sectors; ctx.fillStyle = "rgba(248,81,73,.75)";
+    sec.ranges.forEach((r, i) => {
+      if (r === null || r >= sec.range_max) return;
+      const b = sec.angle_offset + i * sec.increment;
+      const [x, y] = toScreen(S.pose.n + r * Math.cos(b), S.pose.e + r * Math.sin(b));
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    });
+  }
+  polyline(S.trail, "rgba(63,185,80,.9)", 2);
+  polyline(S.path, "#22d3ee", 2, [5, 4]);
+  // paredes
+  for (const wall of S.walls) {
+    const col = COLORS[wall.kind] || "#fff", hl = hoverWall === wall.id;
+    const pts = wall.kind === "obstaculo" && wall.points.length > 2 ? wall.points.concat([wall.points[0]]) : wall.points;
+    polyline(pts, col, hl ? 6 : 3.5);
+    if (wall.points.length === 1) { const [x, y] = toScreen(...wall.points[0]); ctx.fillStyle = col; ctx.fillRect(x - 3, y - 3, 6, 6); }
+  }
+  // casa
+  const [hx, hy] = toScreen(0, 0);
+  ctx.strokeStyle = "#f85149"; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.moveTo(hx - 8, hy); ctx.lineTo(hx + 8, hy); ctx.moveTo(hx, hy - 8); ctx.lineTo(hx, hy + 8); ctx.stroke();
+  // dron
+  if (S.pose) {
+    const [x, y] = toScreen(S.pose.n, S.pose.e), yaw = S.pose.yaw ?? 0;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(yaw);
+    ctx.fillStyle = S.pose_age !== null && S.pose_age < 1 ? "#ffffff" : "#888";
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.moveTo(0, -13); ctx.lineTo(8, 9); ctx.lineTo(0, 5); ctx.lineTo(-8, 9); ctx.closePath();
+    ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+}
+
+// ---------- interacción con el mapa ----------
+let drag = null;
+canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, n: view.n, e: view.e }; canvas.classList.add("drag"); });
+window.addEventListener("mouseup", () => { drag = null; canvas.classList.remove("drag"); });
+canvas.addEventListener("mousemove", (ev) => {
+  const r = canvas.getBoundingClientRect(), [n, e] = toWorld(ev.clientX - r.left, ev.clientY - r.top);
+  $("cursor").textContent = `N ${n.toFixed(2)} · E ${e.toFixed(2)} m`;
+  if (drag) {
+    setFollow(false);
+    view.n = drag.n + (ev.clientY - drag.y) / view.scale;
+    view.e = drag.e - (ev.clientX - drag.x) / view.scale;
+    draw();
+  }
+});
+canvas.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const [n, e] = toWorld(mx, my);
+  view.scale = Math.max(1, Math.min(400, view.scale * Math.exp(-ev.deltaY * 0.0015)));
+  if (!view.follow) { const [n2, e2] = toWorld(mx, my); view.n += n - n2; view.e += e - e2; }
+  draw();
+}, { passive: false });
+function setFollow(on) { view.follow = on; $("follow").classList.toggle("on", on); }
+$("follow").onclick = () => { setFollow(!view.follow); draw(); };
+$("fit").onclick = () => { setFollow(false); fitView(); draw(); };
+$("showSectors").onclick = () => { showSectors = !showSectors; $("showSectors").classList.toggle("on", showSectors); draw(); };
+$("png").onclick = () => { const a = document.createElement("a"); a.href = canvas.toDataURL("image/png"); a.download = "mapa_panel.png"; a.click(); };
+
+// ---------- órdenes ----------
+function toast(text, bad) {
+  const t = $("toast"); t.textContent = text; t.style.display = "block";
+  t.style.borderColor = bad ? "var(--bad)" : "var(--ok)";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 3500);
+}
+for (const btn of document.querySelectorAll("#cmds button")) {
+  btn.onclick = async () => {
+    const msg = btn.dataset.confirm;
+    if (msg && !confirm(msg)) return;
+    if (S && S.token_required && !token) { token = prompt("Token del panel") || ""; }
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/cmd/" + btn.dataset.cmd, { method: "POST",
+        headers: { "X-Panel": "1", "X-Token": token, "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json();
+      toast(`${btn.textContent}: ${j.ok ? "OK" : "falló"} ${j.message || ""}`, !j.ok);
+    } catch (e) { toast(`${btn.textContent}: sin respuesta (${e})`, true); }
+    btn.disabled = false;
+  };
+}
+
+// ---------- estado ----------
+const STATE_ES = { IDLE: "En espera", ARMING: "Armando", TAKEOFF: "Despegando", NAVIGATE: "Navegando",
+  AVOID: "Esquivando", HOLD: "Detenido", RETURN: "Volviendo", LAND: "Aterrizando", DONE: "Terminado",
+  ABORTED: "Abortado", PREEMPTED: "Piloto al mando", FAILED: "Falló", SCAN: "Girando 360°" };
+const STATE_CLASS = { DONE: "ok", NAVIGATE: "ok", SCAN: "ok", TAKEOFF: "ok", RETURN: "ok", LAND: "ok",
+  AVOID: "warn", HOLD: "warn", ARMING: "warn", PREEMPTED: "warn", ABORTED: "bad", FAILED: "bad" };
+
+function badge(el, text, cls) { el.textContent = text; el.className = "badge " + (cls || ""); }
+
+function render() {
+  const st = S.status || {}, name = st.state_name || "—";
+  $("state").textContent = STATE_ES[name] || name;
+  $("message").textContent = st.message || (S.status_age === null ? "esperando /mission/status…" : "");
+  badge($("statebadge"), name, STATE_CLASS[name]);
+  const i = S.info || {};
+  $("info").textContent = [i.source, i.scenario, i.sensor].filter(Boolean).join(" · ");
+  $("alt").textContent = fmt(S.pose ? S.pose.alt : st.altitude, " m");
+  $("speed").textContent = fmt(st.ground_speed, " m/s");
+  $("goal").textContent = st.goal_kind || "—";
+  $("dgoal").textContent = fmt(st.distance_to_goal, " m");
+  $("obst").textContent = fmt(st.obstacle_distance, " m");
+  $("dhome").textContent = fmt(st.distance_to_home, " m");
+  const cov = st.coverage;
+  $("cov").textContent = cov === null || cov === undefined ? "—" : (100 * cov).toFixed(0) + " %";
+  $("covbar").style.width = cov ? (100 * Math.min(1, cov)).toFixed(0) + "%" : "0";
+  $("front").textContent = st.frontiers ?? "—";
+  const c = S.wall_counts;
+  $("wcount").textContent = `${c.plana} / ${c.irregular}`;
+  $("ocount").textContent = c.obstaculo;
+  const sens = S.sectors;
+  if (!sens) badge($("sensor"), "sensor —", "");
+  else if (sens.age !== null && sens.age < 1) badge($("sensor"), "sensor OK", "ok");
+  else badge($("sensor"), `sensor viejo ${fmt(sens.age, " s")}`, "bad");
+  // órdenes
+  for (const b of document.querySelectorAll("#cmds button")) b.disabled = !S.commands_enabled;
+  $("cmdnote").textContent = S.commands_enabled ? "" : "Panel en sólo lectura (allow_commands: false).";
+  // paredes
+  const rows = S.walls.slice().sort((a, b) => (b.length || 0) - (a.length || 0)).map(w =>
+    `<tr data-id="${w.id}"><td>P${w.id}</td><td><span class="dot" style="background:${COLORS[w.kind] || "#fff"}"></span>${w.kind}</td>` +
+    `<td class="num">${fmt(w.length, " m")}</td><td class="num">${w.height_max === null ? "—" : fmt(w.height_min, "", 1) + "–" + fmt(w.height_max, " m")}</td>` +
+    `<td class="num">${fmt(w.rms, "", 2)}</td></tr>`).join("");
+  $("walls").innerHTML = rows || `<tr><td colspan="5" style="color:var(--muted)">todavía no hay paredes</td></tr>`;
+  for (const tr of $("walls").querySelectorAll("tr[data-id]")) {
+    tr.onmouseenter = () => { hoverWall = +tr.dataset.id; tr.classList.add("hl"); draw(); };
+    tr.onmouseleave = () => { hoverWall = null; tr.classList.remove("hl"); draw(); };
+  }
+  $("events").innerHTML = S.events.slice().reverse().map(e =>
+    `<div>${e.t.toFixed(1)} s · ${e.text.replace(/[<&>]/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[ch])}</div>`).join("");
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    S = await r.json(); lastOk = Date.now();
+    if (S.map && S.map.version !== mapVersion) {
+      const img = new Image(), v = S.map.version;
+      img.onload = () => { mapImg = img; mapVersion = v; if (!view.fitted && !S.pose) fitView(); draw(); };
+      img.src = "/api/map.png?v=" + v;
+    }
+    if (!view.fitted && S.map && !view.follow) fitView();
+    render(); draw();
+  } catch (e) { /* sin conexión: lo marca el indicador */ }
+  const age = (Date.now() - lastOk) / 1000;
+  if (!lastOk) badge($("link"), "sin conexión", "bad");
+  else if (age > 3) badge($("link"), `sin conexión ${age.toFixed(0)} s`, "bad");
+  else badge($("link"), "conectado", "ok");
+  setTimeout(poll, 400);
+}
+resize(); poll();
+</script>
+</body>
+</html>

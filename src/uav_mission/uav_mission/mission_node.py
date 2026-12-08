@@ -30,7 +30,9 @@ from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
 
@@ -65,7 +67,14 @@ class MissionNode(GuardedNodeMixin, Node):
     def __init__(self):
         super().__init__('mission_node')
         for name, value in DEFAULTS.items():
-            self.declare_parameter(name, value)
+            if isinstance(value, list) and not value:
+                # rclpy no puede deducir el tipo de [] (ni del default ni del
+                # YAML) y deja el parámetro "sin inicializar": get_parameter
+                # tira excepción y el nodo no arrancaba. Se declara tipado y
+                # sin valor; `_param` devuelve el default mientras siga vacío.
+                self.declare_parameter(name, Parameter.Type.DOUBLE_ARRAY)
+            else:
+                self.declare_parameter(name, value)
         # OJO con el sufijo _v1: en PX4 v1.17 VehicleStatus y VehicleLocalPosition
         # tienen MESSAGE_VERSION = 1, y el cliente uXRCE-DDS publica en
         # `<tópico>_v<versión>`. Con el nombre sin sufijo el tópico NO existe y no
@@ -82,7 +91,7 @@ class MissionNode(GuardedNodeMixin, Node):
         self._skew_warned = False
 
         self.lock = threading.RLock()
-        self.core = MissionCore(param=lambda n: self.get_parameter(n).value, log=self._log)
+        self.core = MissionCore(param=self._param, log=self._log)
         self.planner = self.core.make_planner()
         self._auto_done = False
 
@@ -130,9 +139,24 @@ class MissionNode(GuardedNodeMixin, Node):
             f'{list(self.get_parameter("map_mission.area").value)} (relativa al despegue)')
 
     # ------------------------------------------------------------------
+    def _param(self, name):
+        try:
+            return self.get_parameter(name).value
+        except ParameterUninitializedException:
+            return DEFAULTS[name]
+
     def _log(self, level, msg):
+        # Una llamada por línea: rclpy recuerda la severidad de cada lugar del
+        # código desde donde se loguea y tira ValueError ("Logger severity
+        # cannot be changed between calls") si la misma línea la cambia. Con un
+        # solo `dict[level](msg)` eso pasaba en vuelo y la misión iba a HOLD.
         logger = self.get_logger()
-        {'info': logger.info, 'warn': logger.warn, 'error': logger.error}.get(level, logger.info)(msg)
+        if level == 'error':
+            logger.error(msg)
+        elif level == 'warn':
+            logger.warn(msg)
+        else:
+            logger.info(msg)
 
     def _now(self):
         return self.get_clock().now().nanoseconds / 1e9

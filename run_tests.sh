@@ -16,7 +16,7 @@ if [ "${1:-}" = "robustez" ]; then
   robustez
   exit 0
 fi
-for pkg in uav_wall_mapping uav_mission; do
+for pkg in uav_wall_mapping uav_mission uav_dashboard; do
   echo "== $pkg"
   python3 -m unittest discover -s "src/$pkg/test" -p 'test_*.py'
 done

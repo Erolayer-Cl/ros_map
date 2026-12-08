@@ -1,0 +1,252 @@
+# Gazebo (Harmonic) + PX4 SITL + panel de control HTTP
+
+Cómo correr el stack completo en **Gazebo Harmonic** con **PX4 v1.17 SITL**,
+en un **plano cerrado**, viendo el mapa 2D con las paredes en un **panel web**.
+Para el panel solo (sin Gazebo), ver §6.
+
+```
+ Gazebo Harmonic ──(gz /lidar/points)──► ros_gz_bridge ──► /gz/lidar/points ─┐
+   │  mundo .sdf generado desde el escenario YAML                              │
+   │  x500_lidar3d (o x500_depth)                                              ▼
+   └──(gz_bridge de PX4)──► PX4 SITL ──uXRCE-DDS──► /fmu/out/* ──► mapper_node ──► /map, /walls
+                              ▲                                   mission_node ──► /fmu/in/*
+                              └──────────── /fmu/in/* ◄────────────┘      │
+                                                                  dashboard_node ──► http://:8080/
+```
+
+## 1. Instalar (Ubuntu 22.04 + Humble, o 24.04 + Jazzy)
+
+PX4 v1.17 usa **Gazebo Harmonic** (gz-sim 8). En Humble, el puente gz↔ROS de
+Harmonic viene del repositorio de OSRF (no el `ros-humble-ros-gz` de rosdep,
+que es para Fortress y no habla con Harmonic):
+
+```bash
+# Gazebo Harmonic
+sudo curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] \
+  http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+  | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+sudo apt update && sudo apt install gz-harmonic
+# puente gz <-> ROS para Harmonic
+sudo apt install ros-humble-ros-gzharmonic-bridge      # Jazzy: ros-jazzy-ros-gz-bridge
+```
+
+PX4 y el agente, como para Unreal (`./setup_workspace.sh` los clona en
+`<UAV_lab>/dependencias/`):
+
+```bash
+cd ../../dependencias/PX4-Autopilot && bash Tools/setup/ubuntu.sh   # una vez
+make px4_sitl_default                                               # compila SITL
+cd ../micro/Micro-XRCE-DDS-Agent && mkdir -p build && cd build
+cmake .. && make -j$(nproc) && sudo make install && sudo ldconfig
+```
+
+Y este workspace (sin `--symlink-install` también anda):
+
+```bash
+cd ~/Workspace/UAV_lab/Code/ros_map && colcon build && source install/setup.bash
+```
+
+## 2. Correr
+
+```bash
+./launch_sim_gazebo.sh                          # casa cerrada, dron con lidar 3D
+# abrir http://localhost:8080/  ->  "Mapear área"
+```
+
+| Variable | Valor por defecto | Para qué |
+|---|---|---|
+| `ESCENARIO` | `15_casa_cerrada` | cualquier YAML de `src/uav_sim/scenarios` (se convierte a `.sdf`) |
+| `SENSOR` | `lidar` | `lidar` = `x500_lidar3d` (360°); `depth` = `x500_depth_vio` (el `x500_depth` de PX4: cámara al frente, como el dron real) |
+| `POSICION` | `vision` | de dónde saca posición el EKF de PX4: `vision` = pose de Gazebo como visión externa (sin GPS ni brújula, como en un interior); `gps` = GPS + magnetómetro simulados (ver §5) |
+| `HEADLESS` | `0` | `1` = Gazebo sin ventana |
+| `AUTO` | `0` | `1` = la misión de mapeo arranca sola |
+| `PANEL_PORT` | `8080` | puerto del panel |
+| `PX4_DIR` | `<UAV_lab>/dependencias/PX4-Autopilot` | dónde está PX4 compilado |
+
+El script hace, en orden: genera el mundo, abre `gz sim`, arranca
+`MicroXRCEAgent udp4 -p 8888`, arranca PX4 en modo **standalone**
+(`PX4_GZ_STANDALONE=1`: se engancha al Gazebo ya abierto y crea el dron
+`PX4_SIM_MODEL`) y por último `ros2 launch uav_sim gazebo.launch.py`
+(puente del sensor, `mapper_node`, `mission_node`, `dashboard_node`). Los
+logs quedan en `/tmp/ros_map_gazebo/`. Ctrl-C cierra todo (a `mission_node`
+con SIGINT, para que aterrice).
+
+A mano, por partes (útil para ver cada log en su terminal):
+
+```bash
+ros2 run uav_sim scenario_to_sdf --escenario 15_casa_cerrada -o /tmp/casa_cerrada.sdf
+export GZ_SIM_RESOURCE_PATH=$(ros2 pkg prefix uav_sim)/share/uav_sim/gazebo/models:$PX4_DIR/Tools/simulation/gz/models
+gz sim -r /tmp/casa_cerrada.sdf
+MicroXRCEAgent udp4 -p 8888
+cd $PX4_DIR && PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500_lidar3d PX4_GZ_STANDALONE=1 \
+  PX4_GZ_WORLD=casa_cerrada PX4_PARAM_UXRCE_DDS_SYNCT=0 \
+  PX4_PARAM_EKF2_EV_CTRL=15 PX4_PARAM_EKF2_GPS_CTRL=0 PX4_PARAM_EKF2_HGT_REF=3 \
+  PX4_PARAM_EKF2_MAG_TYPE=5 ./build/px4_sitl_default/bin/px4
+# en la consola de PX4 (pxh>):  param set NAV_DLL_ACT 0     (si no, no arma sin QGC)
+ros2 launch uav_sim gazebo.launch.py escenario:=15_casa_cerrada sensor:=lidar
+```
+
+## 3. El mapa cerrado (`15_casa_cerrada`)
+
+Perímetro de 18 × 12 m **sin salidas**, dos ambientes unidos por una puerta
+de 2.4 m, una caja de 1.2 m en el ambiente sur, una columna y escombros contra
+el muro oeste en el norte. El dron despega adentro (cruz roja del panel), gira
+360°, explora por fronteras, dibuja las paredes y vuelve a aterrizar.
+
+En la simulación offline (misma geometría): `DONE` en ~40 s, 31 m recorridos,
+6 paredes planas + 1 irregular + 2 obstáculos, 83 % del área, distancia
+mínima a un obstáculo 0.82 m. Está en las pruebas de lazo cerrado
+(`./run_tests.sh`).
+
+**Vuelo completo en Gazebo** (Harmonic 8.10 + PX4 v1.17 SITL + agente
+uXRCE-DDS + los nodos en Jazzy, `SENSOR=lidar`, `POSICION=vision`, orden
+"Mapear área" desde el panel): despega, gira, explora los dos ambientes, vuelve
+y aterriza (`DONE`), 87 % del área, **5 paredes planas** (sur, este, norte y
+las dos mitades del tabique, rms 0.08–0.12 m), los escombros como
+**irregular** y la caja y la columna como **obstáculos**. El muro oeste sale
+irregular porque queda unido a los escombros que tiene pegados (es un solo
+trazo en el mapa). Captura al final de §6.
+
+Con `SENSOR=depth` (cámara al frente, 73°): también `DONE`, 83 %, 68 m
+recorridos (gira más para ver los costados), 3 planas (este y las dos mitades
+del tabique), 2 irregulares (un trazo largo que une varias paredes del
+perímetro, y los escombros) y los 2 obstáculos.
+
+Otros mundos: cualquier escenario sirve (`ESCENARIO=06_habitacion`). Para uno
+propio, copiar un YAML de `src/uav_sim/scenarios/` (paredes, cajas, cilindros,
+paredes irregulares/dentadas/curvas; ver `scenario.py`) y poner su nombre.
+
+## 4. Cómo se arma el mundo
+
+`uav_sim/gazebo_world.py` (Python puro, probado en `test_gazebo_world.py`)
+convierte el escenario en SDF 1.9: cada caja/pared es un `<model>` estático con
+colisión y visual, cada cilindro igual, más piso, sol, coordenadas esféricas y
+los plugins de sistema que necesita PX4 (física, IMU, barómetro, magnetómetro,
+NavSat, sensores con ogre2: la misma lista que `server.config` de PX4).
+
+Marcos: el escenario es NED relativo al despegue; Gazebo es ENU con el dron
+apareciendo en el origen. Un punto `(n, e, d)` va a `(x=e, y=n, z=-d)` y la
+rotación a `T·R` con `T = [[0,1,0],[1,0,0],[0,0,-1]]`. PX4 hace la conversión
+inversa en su `gz_bridge`, así que `map_mission.area` del escenario coincide
+con lo que ve PX4 en `vehicle_local_position`.
+
+Los `.sdf` de `src/uav_sim/gazebo/worlds/` son generados (la prueba
+`test_mundos_incluidos_al_dia` avisa si quedan viejos):
+
+```bash
+python3 -m uav_sim.gazebo_world --escenario 15_casa_cerrada -o src/uav_sim/gazebo/worlds/casa_cerrada.sdf
+```
+
+## 5. Sensores en Gazebo
+
+| `SENSOR` | Modelo | Nube | Config del mapper |
+|---|---|---|---|
+| `lidar` | `x500_lidar3d` (este repo): `x500` + `gpu_lidar` 360 × 16 canales, −7°..+52°, 10 Hz, 0.15 m arriba | gz `/lidar/points` → `/gz/lidar/points` | `mapper_gazebo_lidar.yaml` |
+| `depth` | `x500_depth_vio` = `x500_depth` de PX4 (OAK-D Lite al frente, 73°) + odometría | gz `/depth_camera/points` → `/gz/depth_camera/points` | `mapper_gazebo_depth.yaml` |
+
+Verificado con Gazebo Harmonic (gz-sim 8.10, render por software llvmpipe):
+
+- **Las dos nubes vienen en el marco del sensor con ejes FLU** (x adelante,
+  y izquierda, z arriba). Ojo: la cámara de profundidad de Gazebo **no** usa el
+  marco óptico como una RealSense real; por eso `mapper_gazebo_depth.yaml`
+  tiene `axes: ['flu']` y `mapper_realsense.yaml` `['optical']`.
+- Con el dron quieto en el despegue de `casa_cerrada`, mirando al este, una sola
+  nube del lidar pasada por `WallMapper` da las paredes donde están: sur en
+  n = −1.88 (cara de la pared de n = −2 y 0.25 de espesor), este en e = 5.92,
+  oeste en e = −5.92 y el tabique en n = 6.9. Con un error de signo en el
+  montaje el mapa sale espejado: ésa es la prueba a repetir si se cambia el
+  modelo.
+- Tiempos: todo en **tiempo simulado**. La nube trae el tiempo de Gazebo; PX4
+  en SITL va en lockstep (su reloj ES el de Gazebo) y con
+  `UXRCE_DDS_SYNCT=0` manda esos tiempos sin corregirlos al reloj del sistema;
+  el puente pasa `/clock` y `mapper_node`/`mission_node` corren con
+  `use_sim_time: True` (lo pone `gazebo.launch.py`). Con `SYNCT=1` (el
+  default de PX4) las poses quedan en otra base que las nubes y el historial de
+  poses no encuentra la pose de cada nube: el mapa se corre al girar.
+- **Posición del EKF**: con el GPS y la brújula simulados (`POSICION=gps`) la
+  posición de PX4 deriva 0.1–0.3 m y el rumbo un par de grados durante el
+  vuelo. Para la evasión alcanza, pero cada pasada pone la pared en un lugar un
+  poco distinto: en el vuelo de prueba salieron **todas las paredes gruesas y
+  clasificadas irregulares (0 planas, rms ~0.25 m)**, también girando 3 veces
+  más lento (así se descartó que fuera un problema de tiempos). Con
+  `POSICION=vision` (el default) el modelo publica su pose con el plugin
+  `OdometryPublisher`, el `gz_bridge` de PX4 la pasa a
+  `vehicle_visual_odometry` y el EKF la usa como visión externa
+  (`EKF2_EV_CTRL=15`, `EKF2_GPS_CTRL=0`, `EKF2_HGT_REF=3`,
+  `EKF2_MAG_TYPE=5`): 5 planas (§3). Es lo mismo que necesita el dron real en
+  un interior (VIO, flujo óptico o captura de movimiento; ver
+  `docs/sensores.md` §4), y es la conclusión para el vuelo real: **la calidad
+  del plano depende de la deriva de la posición**, no sólo del sensor.
+
+Montajes (FRD, metros) en las configs: lidar `(0, 0, -0.15)`; cámara
+`(0.132, 0, -0.261)` (la OAK-D en `(.12, .03, .242)` del `x500_depth` más el
+sensor de profundidad dentro de ella).
+
+## 6. Panel de control HTTP (`uav_dashboard`)
+
+`dashboard_node` sirve una página en `http://<ip>:8080/` (sin dependencias
+externas: funciona sin internet en la estación de tierra) con:
+
+- **Mapa 2D**: la grilla de ocupación (`/map`), las paredes clasificadas
+  (azul plana, naranja irregular, magenta obstáculo), el recorrido del dron,
+  el camino del A*, los sectores de obstáculos en vivo, el área de mapeo y el
+  despegue. Arrastrar = mover, rueda = zoom, "Seguir" / "Ajustar", "PNG"
+  descarga la vista.
+- **Estado**: estado de la misión y mensaje, altura, velocidad, objetivo,
+  obstáculo más cercano, cobertura y fronteras, conteo de paredes, tabla de
+  paredes (largo, alturas, rms; al pasar el mouse se resalta en el mapa),
+  eventos.
+- **Órdenes**: Mapear área, Pausar, Seguir, Volver a casa, Waypoints, Guardar
+  mapa, Borrar mapa, Aterrizar YA (las dos últimas piden confirmación). Llaman
+  a los mismos servicios de siempre (`/mission/*`, `/map/*`); el panel no
+  publica en `/fmu/in/*`.
+
+API (por si se quiere otra interfaz): `GET /api/state` (JSON), `GET
+/api/map.png` (la grilla, norte arriba, 1 px = 1 celda), `POST /api/cmd/<orden>`
+con la cabecera `X-Panel: 1`.
+
+Seguridad: el panel puede mandar a despegar o aterrizar. Por defecto escucha
+en todas las interfaces (para verlo desde la notebook en la misma red). En una
+red que no es de confianza: `token:=<algo>` (la página lo pide) o
+`host:=127.0.0.1` y un túnel `ssh -L 8080:localhost:8080 jetson`;
+`allow_commands:=false` lo deja de sólo lectura. Ver `config/dashboard.yaml`.
+
+Se lanza solo con `gazebo.launch.py` y `fake_sim.launch.py` (`panel_port:=0`
+lo apaga); en el dron real: `ros2 launch uav_dashboard dashboard.launch.py`.
+
+**Sin ROS ni Gazebo** (para ver el panel en cualquier PC con Python + numpy):
+
+```bash
+PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim:src/uav_dashboard \
+  python3 -m uav_sim.closed_loop --escenario 15_casa_cerrada --panel 8080
+# --velocidad 3 = 3x tiempo real; --esperar-orden = arrancar desde el botón
+```
+
+Panel al terminar el vuelo en Gazebo (`SENSOR=lidar`, `POSICION=vision`):
+
+![Panel al terminar el mapeo de la casa cerrada en Gazebo](img/panel_casa_cerrada.png)
+
+## 7. Problemas comunes
+
+- **El dron no aparece / PX4 dice que no encuentra el mundo**: `PX4_GZ_WORLD`
+  tiene que ser el `name` del `<world>` (el script lo calcula: `casa_cerrada`
+  para `15_casa_cerrada`). Gazebo tiene que estar abierto antes que PX4.
+- **`model://x500` no se encuentra**: falta `$PX4_DIR/Tools/simulation/gz/models`
+  en `GZ_SIM_RESOURCE_PATH` (el script lo agrega).
+- **No llega `/gz/lidar/points`**: `gz topic -l | grep points`; el puente es
+  perezoso (sin suscriptores no convierte). En Humble el puente tiene que ser
+  el de Harmonic (`ros-humble-ros-gzharmonic-bridge`).
+- **El mapa sale espejado o rotado**: el `mount_*`/`axes` de la config no
+  coincide con el modelo (ver §5).
+- **No arma ("No connection to the GCS")**: el script pone
+  `COM_RCL_EXCEPT=4` al arrancar y `NAV_DLL_ACT=0` con `px4-param set` cuando
+  PX4 ya está andando: `PX4_PARAM_NAV_DLL_ACT=0` no sirve porque el airframe
+  4001 hace `param set-default NAV_DLL_ACT 2` después. Con QGroundControl
+  abierto no hace falta.
+- **Paredes gruesas / todo irregular**: ¿`POSICION=gps`? (§5).
+- **"Gazebo no arrancó"**: suele quedar un `gz sim` viejo (`pkill -f "gz sim";
+  pkill -f ruby`).
+- **Gazebo va lento** (factor de tiempo real < 1 en `gz sim` o en el panel de
+  Gazebo): PX4 va en lockstep así que es seguro, sólo más lento. Sin GPU usar
+  `HEADLESS=1`.

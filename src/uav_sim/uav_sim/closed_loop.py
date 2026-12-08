@@ -72,13 +72,21 @@ def _self_hits_sensor(lidar, points_frd):
 
 
 def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, overrides=None,
-        out_dir=None, collision_radius=None, seed=0, verbose=False):
+        out_dir=None, collision_radius=None, seed=0, verbose=False, panel=None, realtime=0.0,
+        auto_start=True):
     """Simula la misión. `collision_radius`: distancia (centro del dron a la
     superficie) que cuenta como choque; por defecto `avoid.robot_radius`.
 
     El bloque `simulacion:` del escenario agrega condiciones de entorno real
     (latencia, cabeceo, ruido, polvo, auto-impactos, viento, obstáculos
-    dinámicos; ver scenario.py)."""
+    dinámicos; ver scenario.py).
+
+    `panel`: un `uav_dashboard.dashboard_core.DashboardState` que se va
+    llenando (mapa, paredes, estado, pose, camino) y cuyas órdenes
+    (`panel.pending_commands`, una cola) se ejecutan acá como lo haría
+    mission_node. `realtime` > 0 duerme para ir a esa velocidad (1 = tiempo
+    real), para mirar el vuelo en el panel. `auto_start=False` espera la orden
+    del panel en vez de arrancar la misión sola."""
     if isinstance(scenario, str):
         scenario = load_scenario(scenario)
     params = mission_params(scenario, mission, overrides)
@@ -133,6 +141,10 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
     states = []
     files = []
     wall_start = time.monotonic()
+    commands = getattr(panel, 'pending_commands', None)
+    if panel is not None:
+        panel.set_info(source='simulación offline', scenario=scenario.name, sensor='lidar simulado',
+                       area=list(scenario.mission.get('area', [])) or None)
 
     while t < max_time:
         # --- "PX4" ---
@@ -190,7 +202,11 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
                                       sum(w.kind == OBSTACLE for w in walls))
 
         # --- misión ---
-        if not started and t >= 0.5:
+        while commands is not None and not commands.empty():
+            name, reply = commands.get_nowait()
+            reply(*_panel_command(core, mapper, name, t, out_dir, scenario, mission))
+            started = started or core.state not in END_STATES | {State.IDLE}
+        if not started and auto_start and t >= 0.5:
             ok, msg = (core.start_mapping(t) if mission == 'mapeo' else core.start_waypoints(t))
             log('info', f'inicio: {msg}')
             if not ok:
@@ -223,11 +239,20 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
             min_clear = min(min_clear, clear)
             if clear < collision_radius:
                 collided = True
-        if started and core.state in END_STATES:
+        if panel is not None:
+            _feed_panel(panel, core, mapper, vehicle, t, dt)
+        if started and core.state in END_STATES and (panel is None or auto_start):
             break
+        if realtime > 0:
+            ahead = t / realtime - (time.monotonic() - wall_start)
+            if ahead > 0:
+                time.sleep(ahead)
         t += dt
 
     walls = mapper.extract_walls()
+    if panel is not None:
+        panel.update_status(core.status())
+        _feed_panel(panel, core, mapper, vehicle, t, dt)
     if out_dir and not files:
         files = save_map_bundle(out_dir, f'{scenario.name}_{mission}', mapper,
                                 {'escenario': scenario.name, 'mision': mission})
@@ -243,6 +268,46 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
         coverage=mapper.known_fraction(area) if area else float('nan'),
         states=states, files=files, mapper=mapper, core=core,
         trajectory=list(mapper.trajectory), log=logs)
+
+
+def _panel_command(core, mapper, name, t, out_dir, scenario, mission):
+    """Una orden del panel, como la ejecutarían mission_node / mapper_node."""
+    actions = {'map': core.start_mapping, 'start': core.start_waypoints, 'pause': core.pause,
+               'resume': core.resume, 'cancel': core.cancel, 'abort': core.abort}
+    if name in actions:
+        return actions[name](t)
+    if name == 'map_reset':
+        mapper.reset()
+        return True, 'mapa borrado'
+    if name == 'map_save':
+        if not out_dir:
+            return False, 'sin carpeta de salida (--salida)'
+        mapper.extract_walls()
+        files = save_map_bundle(out_dir, f'{scenario.name}_{mission}', mapper,
+                                {'escenario': scenario.name, 'mision': mission})
+        return True, f'{len(files)} archivos en {out_dir}'
+    return False, f'orden desconocida {name!r}'
+
+
+def _feed_panel(panel, core, mapper, vehicle, t, dt):
+    """Lo que en ROS llega por tópicos: pose cada paso, el resto más espaciado."""
+    from uav_dashboard.dashboard_core import walls_from_mapper
+    n, e, d = vehicle.position
+    panel.update_pose(n, e, d, vehicle.yaw, armed=vehicle.armed)
+    step = int(round(t / dt))
+    if step % 4 == 0:                       # 5 Hz, como /mission/status
+        panel.update_status(core.status())
+        panel.update_path([(p[0], p[1]) for p in (core._path or [])])
+        info = mapper.sector_info(t, vehicle.position)
+        bins = len(info.ranges)
+        if bins:
+            panel.update_sectors(info.ranges, 0.0, 2.0 * math.pi / bins, mapper.cfg.sector_range)
+    if step % 10 == 0:                      # 2 Hz, como /map
+        snap = mapper.snapshot(t)
+        panel.update_map(snap.values, snap.resolution, snap.origin_n, snap.origin_e)
+    if getattr(panel, '_walls_source', None) is not mapper.walls:   # se re-extrajeron
+        panel._walls_source = mapper.walls
+        panel.update_walls(walls_from_mapper(mapper.walls))
 
 
 def summarize(result):
@@ -286,7 +351,15 @@ def main(argv=None):
     parser.add_argument('--tiempo', type=float, default=600.0, help='tiempo simulado máximo (s)')
     parser.add_argument('--todos', action='store_true', help='correr todos los escenarios')
     parser.add_argument('-v', '--verbose', action='store_true')
+    parser.add_argument('--panel', type=int, default=None, metavar='PUERTO',
+                        help='servir el panel de control HTTP (p. ej. 8080) y volar en tiempo real')
+    parser.add_argument('--velocidad', type=float, default=1.0,
+                        help='con --panel: veces el tiempo real (2 = el doble de rápido)')
+    parser.add_argument('--esperar-orden', action='store_true',
+                        help='con --panel: no arrancar la misión hasta que se pida desde el panel')
     args = parser.parse_args(argv)
+    if args.panel is not None:
+        return _main_panel(args)
 
     names = list_scenarios() if args.todos else [args.escenario]
     failed = False
@@ -299,6 +372,50 @@ def main(argv=None):
         print()
         failed |= result.collided or result.final_state != 'DONE'
     return 1 if failed else 0
+
+
+def _main_panel(args):
+    """Simulación offline + panel HTTP: para ver el panel sin ROS ni Gazebo."""
+    import queue
+    import threading
+
+    from uav_dashboard.dashboard_core import DashboardServer, DashboardState
+
+    scenario = load_scenario(args.escenario)
+    mission = args.mision or scenario.mission.get('tipo', 'mapeo')
+    state = DashboardState()
+    state.pending_commands = queue.Queue()
+
+    def handler(name):
+        done = threading.Event()
+        box = {}
+
+        def reply(ok, message):
+            box['r'] = (ok, message)
+            done.set()
+        state.pending_commands.put((name, reply))
+        if not done.wait(5.0):
+            return False, 'la simulación no respondió'
+        return box['r']
+
+    server = DashboardServer(state, handler, port=args.panel).start()
+    print(f'Panel en {server.url}  (Ctrl-C para salir)')
+    try:
+        while True:
+            max_time = 1e9 if args.esperar_orden else args.tiempo
+            result = run(scenario, mission, max_time=max_time, out_dir=args.salida,
+                         verbose=args.verbose, panel=state, realtime=max(args.velocidad, 0.01),
+                         auto_start=not args.esperar_orden)
+            print(summarize(result))
+            if not args.esperar_orden:
+                print('Misión terminada; el panel sigue abierto (Ctrl-C para salir).')
+                while True:
+                    time.sleep(1.0)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+    return 0
 
 
 if __name__ == '__main__':

@@ -28,3 +28,14 @@ def mission_node(overrides, auto_start=''):
     params['auto_start'] = auto_start
     return Node(package='uav_mission', executable='mission_node', name='mission_node',
                 output='screen', parameters=[config, params])
+
+
+def dashboard_node(port, source, scenario='', sensor='', overrides=None):
+    """Panel de control HTTP (uav_dashboard); None si port <= 0."""
+    if int(port) <= 0:
+        return None
+    area = [float(v) for v in (overrides or {}).get('map_mission.area', [])]
+    return Node(package='uav_dashboard', executable='dashboard_node', name='dashboard_node',
+                output='screen',
+                parameters=[{'port': int(port), 'info.source': source, 'info.scenario': scenario,
+                             'info.sensor': sensor, 'info.area': area if len(area) == 4 else [0.0]}])

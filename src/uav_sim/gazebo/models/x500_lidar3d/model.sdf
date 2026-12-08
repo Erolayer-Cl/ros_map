@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  x500 + lidar 3D para ros_map. Se usa con PX4 SITL así:
+
+    PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500_lidar3d PX4_GZ_STANDALONE=1 \
+      PX4_GZ_WORLD=casa_cerrada ./build/px4_sitl_default/bin/px4
+
+  (4001 = airframe del x500; launch_sim_gazebo.sh lo hace solo).
+
+  El lidar publica en gz /lidar (LaserScan del canal central) y /lidar/points
+  (PointCloudPacked, marco del sensor, ejes FLU = x adelante, y izquierda,
+  z arriba). ros_gz_bridge lo pasa a /gz/lidar/points (PointCloud2) y
+  mapper_gazebo_lidar.yaml lo lee con axes 'flu' y montaje FRD (0, 0, -0.15):
+  tiene que coincidir con la pose de lidar_link de abajo (0.15 m arriba del
+  centro). Un error de signo acá espeja el mapa.
+
+  OdometryPublisher publica /model/x500_lidar3d_0/odometry_with_covariance (pose
+  exacta). El gz_bridge de PX4 la pasa a vehicle_visual_odometry: con
+  POSICION=vision (por defecto en launch_sim_gazebo.sh) el EKF la usa como
+  visión externa en vez de GPS, como lo haría el dron real en interiores con
+  VIO o captura de movimiento. Con POSICION=gps el EKF la ignora.
+-->
+<sdf version="1.9">
+  <model name="x500_lidar3d">
+    <include merge="true">
+      <uri>model://x500</uri>
+    </include>
+    <link name="lidar_link">
+      <pose>0 0 0.15 0 0 0</pose>
+      <inertial>
+        <mass>0.265</mass>
+        <inertia>
+          <ixx>0.0002</ixx><iyy>0.0002</iyy><izz>0.0002</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="lidar_visual">
+        <geometry><cylinder><radius>0.033</radius><length>0.06</length></cylinder></geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <sensor name="lidar" type="gpu_lidar">
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <topic>lidar</topic>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>360</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.14159</min_angle>
+              <max_angle>3.12414</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>16</samples>
+              <resolution>1</resolution>
+              <min_angle>-0.12217</min_angle>
+              <max_angle>0.90757</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.2</min>
+            <max>40.0</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.01</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+    </link>
+    <plugin filename="gz-sim-odometry-publisher-system"
+            name="gz::sim::systems::OdometryPublisher">
+      <dimensions>3</dimensions>
+    </plugin>
+    <joint name="lidar_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_link</child>
+    </joint>
+  </model>
+</sdf>

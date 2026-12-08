@@ -1,0 +1,72 @@
+# mapper_node con Gazebo (Harmonic) + PX4 SITL y el modelo x500_lidar3d
+# (src/uav_sim/gazebo/models/x500_lidar3d): lidar 3D de 360°, 16 canales de
+# -7° a +52°, montado 0.15 m arriba del centro.
+#
+# ros_gz_bridge (src/uav_sim/gazebo/bridge.yaml) pasa gz /lidar/points a
+# /gz/lidar/points. Probado con Gazebo Harmonic: la nube viene en el marco del
+# sensor con ejes FLU (x adelante, y izquierda, z arriba).
+#
+# Tiempos: todo en el reloj SIMULADO. PX4 SITL va en lockstep con Gazebo y su
+# reloj interno es el tiempo simulado; con UXRCE_DDS_SYNCT=0 lo manda tal cual,
+# la nube trae el mismo tiempo en el header y gazebo.launch.py pone
+# use_sim_time (con /clock puenteado desde Gazebo). Probado: con
+# UXRCE_DDS_SYNCT=1 + hora de llegada de la nube el mapa salía corrido al girar.
+/**:
+  ros__parameters:
+    px4:
+      local_position_topic: /fmu/out/vehicle_local_position_v1   # PX4 v1.17: sufijo _v1
+      attitude_topic: /fmu/out/vehicle_attitude
+
+    cloud:
+      topics: ['/gz/lidar/points']
+      axes: ['flu']
+      # Montaje del lidar respecto del centro del dron, FRD (m). Tiene que
+      # coincidir con la pose de lidar_link en x500_lidar3d/model.sdf.
+      mount_xyz: [0.0, 0.0, -0.15]
+      mount_rpy_deg: [0.0, 0.0, 0.0]
+      max_rate: 10.0          # Hz: nubes más seguidas que esto se descartan
+      downsample: 0.08        # m: un punto por vóxel antes de procesar
+
+    map:
+      resolution: 0.15        # m por celda del plano 2D
+      min_height: 0.3         # m sobre el despegue: lo de abajo es piso
+      max_height: 8.0         # m sobre el despegue: tope absoluto de la grilla 2D
+      max_height_above_drone: 1.0  # m sobre el DRON: el techo y lo que está arriba no es obstáculo
+      no_hit_free_range: 6.0  # m libres donde el lidar no choca (evidencia débil, ver weak_protect_sec)
+      sensor_fov_deg: 360.0
+      min_range: 0.5          # m: descarta impactos contra el propio dron
+      max_range: 30.0
+      voxel_resolution: 0.2
+
+    sectors:
+      rate: 10.0              # Hz de /obstacles/sectors
+      range: 15.0
+      band_below: 0.7         # m bajo el dron que cuentan como choque
+      band_above: 0.7
+      from_map: true          # sumar lo que ya está en el mapa (memoria)
+      sensor_timeout: 0.4     # s desde la captura de la nube
+      min_points: 2           # distancia del sector = la del 2.º punto (ruido suelto)
+
+    self_filter:
+      box: [-0.5, 0.5, -0.5, 0.5, -0.35, 0.4]   # caja del dron, cuerpo FRD (z+ abajo)
+
+    walls:
+      flat_max_rms: 0.08      # m de dispersión por cara para ser "plana"
+      flat_max_bow: 0.06      # m de flecha máxima (más = curva = irregular)
+      min_flat_length: 1.0
+      max_obstacle_extent: 3.0  # más chico que esto y no plano = obstáculo
+      merge_gap: 0.6          # huecos menores se unen; mayores (puertas) no
+
+    publish:
+      map_rate: 2.0
+      walls_period: 2.0
+      cloud_period: 2.0
+    publish_tf: true
+    output_dir: ~/ros_map_mapas
+
+    # Red de seguridad: publicar los sectores para la Collision Prevention de
+    # PX4 (sólo actúa en modo Position, cuando el piloto toma el control).
+    # Ver docs/jetson-px4-1.17.md antes de activarlo: si este nodo se cae, PX4
+    # bloquea el movimiento horizontal en Position.
+    px4_obstacle_distance:
+      enabled: false

@@ -1,0 +1,27 @@
+# ros_gz_bridge: tópicos de Gazebo que necesita el stack. PX4 NO pasa por acá
+# (va por uXRCE-DDS); sólo los sensores que PX4 no conoce.
+#
+#   ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:=bridge.yaml
+#
+# El lidar de x500_lidar3d publica en gz /lidar/points y la cámara de
+# profundidad de x500_depth en /depth_camera/points. El puente es "lazy" por
+# defecto en Harmonic: sin suscriptores en ROS no convierte nada.
+- ros_topic_name: /gz/lidar/points
+  gz_topic_name: /lidar/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+- ros_topic_name: /gz/depth_camera/points
+  gz_topic_name: /depth_camera/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+# Reloj simulado: PX4 SITL va en lockstep con Gazebo y su reloj interno ES el
+# tiempo simulado. Con UXRCE_DDS_SYNCT=0 sus timestamps salen en esa base, igual
+# que el stamp de las nubes; los nodos usan use_sim_time y todo queda en un solo
+# reloj (ver docs/gazebo.md §5).
+- ros_topic_name: /clock
+  gz_topic_name: /clock
+  ros_type_name: rosgraph_msgs/msg/Clock
+  gz_type_name: gz.msgs.Clock
+  direction: GZ_TO_ROS

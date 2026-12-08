@@ -1,0 +1,56 @@
+# mapper_node con Gazebo (Harmonic) + PX4 SITL y el modelo x500_depth de PX4
+# (`make px4_sitl gz_x500_depth`): cámara de profundidad OAK-D Lite al frente,
+# ~73° de campo horizontal, 0.2-19 m. Es lo más parecido al dron real (cámara
+# de profundidad frontal); para mapear rápido conviene el lidar
+# (mapper_gazebo_lidar.yaml).
+#
+# OJO: probado con Gazebo Harmonic, la nube de la cámara de profundidad de
+# Gazebo viene en ejes FLU (x adelante, y izquierda, z arriba), NO en el marco
+# óptico como la de una RealSense real: axes 'flu' acá y 'optical' en
+# mapper_realsense.yaml.
+#
+# Tiempos: reloj simulado, como mapper_gazebo_lidar.yaml (use_sim_time +
+# UXRCE_DDS_SYNCT=0, lo pone launch_sim_gazebo.sh).
+#
+# Montaje: x500_depth pone la OAK-D en (0.12, 0.03, 0.242) y el sensor de
+# profundidad está en (0.012, -0.03, 0.019) dentro de ella: (0.132, 0, 0.261)
+# FLU = (0.132, 0, -0.261) FRD.
+/**:
+  ros__parameters:
+    px4:
+      local_position_topic: /fmu/out/vehicle_local_position_v1
+      attitude_topic: /fmu/out/vehicle_attitude
+    cloud:
+      topics: ['/gz/depth_camera/points']
+      axes: ['flu']
+      mount_xyz: [0.132, 0.0, -0.261]
+      mount_rpy_deg: [0.0, 0.0, 0.0]
+      max_rate: 10.0
+      downsample: 0.08
+
+    map:
+      resolution: 0.1
+      min_height: 0.3                 # m sobre el despegue: lo de abajo es piso
+      max_height: 8.0
+      max_height_above_drone: 1.0     # techo de la grilla 2D relativo al dron
+      sensor_fov_deg: 73.0            # FOV horizontal de la OAK-D Lite simulada (1.274 rad)
+      # Sin retorno = libre sólo hasta 3 m, y como evidencia débil (no borra
+      # obstáculos vistos en los últimos 2 s). Con 0, en una habitación grande
+      # el centro nunca se marcaba y el mapeo terminaba a medias (QA 9c).
+      no_hit_free_range: 3.0
+      min_range: 0.3
+      max_range: 6.0                  # más lejos, el error de la estéreo crece con d²
+
+    self_filter:
+      box: [-0.5, 0.5, -0.5, 0.5, -0.35, 0.4]   # cuerpo FRD: medir el dron real
+
+    sectors:
+      range: 6.0                      # también el tope de velocidad: hay que poder frenar en 6 m
+      from_map: true                  # imprescindible: la cámara sólo ve adelante
+      sensor_timeout: 0.4
+      min_points: 2
+      # Una nube vacía de una cámara mirando a un espacio abierto es normal: los
+      # sectores fuera de lo que se ve quedan "no vistos" (seen_age) y la misión
+      # no se desvía hacia ellos ni avanza a ciegas (gira primero).
+
+    output_dir: ~/ros_map_mapas

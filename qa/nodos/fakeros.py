@@ -193,11 +193,23 @@ class Param:
 
 
 class Logger:
+    # Como rclpy (rcutils_logger.py): cada lugar del código que loguea queda
+    # atado a su primera severidad; cambiarla desde la misma línea es ValueError.
+    # Una sola línea que despachaba info/warn/error tiraba mission_node a HOLD.
+    _severity_by_caller = {}
+
     def __init__(self, name):
         self.name = name
         self.lines = []
 
+    def _check_caller(self, level):
+        frame = sys._getframe(3)       # _check_caller <- _log <- info/warn/error <- llamador
+        key = (frame.f_code.co_filename, frame.f_lineno, frame.f_code.co_name)
+        if Logger._severity_by_caller.setdefault(key, level) != level:
+            raise ValueError('Logger severity cannot be changed between calls.')
+
     def _log(self, level, msg, **kw):
+        self._check_caller(level)
         line = f'[{level}] [{self.name}] {msg}'
         self.lines.append(line)
         if level != 'INFO' or VERBOSE:
@@ -272,7 +284,11 @@ class Node:
         return Param(self._params[name])
 
     def get_parameter(self, name):
-        return Param(self._params[name])
+        value = self._params[name]
+        if isinstance(value, _ParamType):
+            # declarado tipado y sin valor: como rclpy real
+            raise sys.modules['rclpy.exceptions'].ParameterUninitializedException(name)
+        return Param(value)
 
     def get_logger(self):
         return self._logger
@@ -307,6 +323,19 @@ class Node:
 
 
 OVERRIDES = {}
+
+
+class _ParamType:
+    """Como `rclpy.parameter.Parameter.Type`: declarar con un tipo y sin valor."""
+
+    def __init__(self, name):
+        self.name = name
+
+
+class _Parameter:
+    Type = types.SimpleNamespace(**{t: _ParamType(t) for t in (
+        'NOT_SET', 'BOOL', 'INTEGER', 'DOUBLE', 'STRING', 'BYTE_ARRAY', 'BOOL_ARRAY',
+        'INTEGER_ARRAY', 'DOUBLE_ARRAY', 'STRING_ARRAY')})
 
 
 def spin_for(seconds, dt=0.01):
@@ -358,6 +387,7 @@ def install():
     rclpy.callback_groups = mod('rclpy.callback_groups',
                                 MutuallyExclusiveCallbackGroup=lambda: None,
                                 ReentrantCallbackGroup=lambda: None)
+    rclpy.parameter = mod('rclpy.parameter', Parameter=_Parameter)
     rclpy.exceptions = mod('rclpy.exceptions',
                            ParameterUninitializedException=type('PUE', (Exception,), {}))
 

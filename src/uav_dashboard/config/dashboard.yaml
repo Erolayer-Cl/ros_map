@@ -1,0 +1,13 @@
+# Panel de control HTTP (uav_dashboard/dashboard_node).
+#
+# Abrir http://<ip>:8080/ desde cualquier navegador de la misma red. El panel
+# puede ordenar despegar, volver o aterrizar: en una red que no es de
+# confianza poner un token (la página lo pide la primera vez) o escuchar sólo
+# en 127.0.0.1 y entrar con un túnel SSH (ssh -L 8080:localhost:8080 jetson).
+/**:
+  ros__parameters:
+    host: 0.0.0.0
+    port: 8080
+    token: ''               # '' = sin token
+    allow_commands: true    # false = sólo mirar
+    service_timeout: 5.0    # s esperando la respuesta de /mission/* o /map/*

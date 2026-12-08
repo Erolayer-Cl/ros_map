@@ -12,7 +12,10 @@ Humble** que:
   PGM/YAML para nav2, JSON, nube 3D PLY) y vuelve a aterrizar;
 - trae **casos de prueba para Unreal** (Cosys-AirSim): un script pone las
   paredes en el mundo y se ve cómo el dron las dibuja. Los mismos casos corren
-  sin Unreal (simulador falso con ROS) y sin nada (simulación offline en Python).
+  sin Unreal (simulador falso con ROS) y sin nada (simulación offline en Python);
+- corre en **Gazebo Harmonic + PX4 SITL** en un mapa cerrado (`15_casa_cerrada`)
+  y trae un **panel de control web** (`uav_dashboard`, http://localhost:8080/)
+  con el mapa 2D en vivo, las paredes, el estado y los botones de la misión.
 
 Toma como referencia el repo [`UAV_ros2-beta`](https://github.com/Laboratorio-VNT/UAV_ros2-beta)
 (misma arquitectura: uXRCE-DDS sin MAVROS, un solo nodo dueño del OFFBOARD,
@@ -41,6 +44,7 @@ ZED X Mini) con menos alcance y campo visual. Hay un YAML listo para cada caso.
 
 | Documento | Contenido |
 |---|---|
+| [docs/gazebo.md](docs/gazebo.md) | Gazebo Harmonic + PX4 SITL en el mapa cerrado, sensores, tiempos, posición del EKF, panel HTTP. |
 | [docs/sensores.md](docs/sensores.md) | Comparativa de sensores, recomendación, cómo conectar cada uno. |
 | [docs/casos-de-prueba-unreal.md](docs/casos-de-prueba-unreal.md) | Los 9 casos de prueba en Unreal paso a paso, y cómo poner paredes a mano. |
 | [docs/arquitectura.md](docs/arquitectura.md) | Nodos, tópicos, marcos, algoritmos (mapa, paredes, VFH+, A*, fronteras). |
@@ -106,6 +110,26 @@ ros2 launch foxglove_bridge foxglove_bridge_launch.xml   # y Foxglove en ws://lo
 ```
 
 `AUTO=true ./launch_fake_sim.sh 05_trampa_U` arranca sola la misión del escenario.
+
+## Simulación con Gazebo + panel web
+
+Ver [docs/gazebo.md](docs/gazebo.md). En corto (Gazebo Harmonic, PX4 v1.17
+compilado, `MicroXRCEAgent` y `ros_gz_bridge`):
+
+```bash
+./launch_sim_gazebo.sh                    # casa cerrada + x500 con lidar 3D + panel
+# abrir http://localhost:8080/ y apretar "Mapear área"
+SENSOR=depth ./launch_sim_gazebo.sh       # cámara de profundidad al frente
+```
+
+El panel también funciona con `launch_fake_sim.sh` (puerto 8080) y sin ROS:
+
+```bash
+PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim:src/uav_dashboard \
+  python3 -m uav_sim.closed_loop --escenario 15_casa_cerrada --panel 8080 --esperar-orden
+```
+
+![Panel al terminar el mapeo de la casa cerrada en Gazebo](docs/img/panel_casa_cerrada.png)
 
 ## Simulación con Unreal
 
@@ -211,14 +235,16 @@ src/
 ├── px4_msgs/            submódulo, release/1.17
 ├── uav_map_msgs/        MissionStatus, Wall, WallArray, ObstacleSectors
 ├── uav_wall_mapping/    mapper_node + occupancy, walls, sectors, export, geometry, cloud
-│   └── config/          mapper_unreal.yaml, mapper_mid360.yaml, mapper_realsense.yaml
+│   └── config/          mapper_unreal/mid360/realsense.yaml, mapper_gazebo_lidar/depth.yaml
 ├── uav_mission/         mission_node + mission_core, avoidance (VFH+), planner (A*), exploration
 │   └── config/          mission.yaml
-└── uav_sim/             escenarios, world (lidar simulado), closed_loop, fake_px4_world, spawn_unreal
-    ├── scenarios/       01_pared_plana … 09_barrido_exterior
+├── uav_dashboard/       panel de control HTTP: dashboard_core (servidor, sin ROS) + dashboard_node + web/
+└── uav_sim/             escenarios, world (lidar simulado), closed_loop, fake_px4_world, spawn_unreal, gazebo_world
+    ├── scenarios/       01_pared_plana … 15_casa_cerrada
+    ├── gazebo/          mundos .sdf generados, modelos x500_lidar3d y x500_depth_vio, bridge.yaml
     └── airsim/          settings.json de Cosys-AirSim con lidar
 docs/                    sensores, casos de prueba Unreal, arquitectura, Jetson + PX4 1.17
-launch_sim_unreal.sh, launch_fake_sim.sh, stop_sim.sh, setup_workspace.sh, run_tests.sh
+launch_sim_unreal.sh, launch_sim_gazebo.sh, launch_fake_sim.sh, stop_sim.sh, setup_workspace.sh, run_tests.sh
 ```
 
 ## Estado de la verificación
@@ -231,8 +257,14 @@ launch_sim_unreal.sh, launch_fake_sim.sh, stop_sim.sh, setup_workspace.sh, run_t
   paredes quedó por encima de 0.7 m.
 - Los tres nodos ROS se ejercitaron juntos sobre un ROS simulado en memoria
   (misión de mapeo y de waypoints completas, mapa guardado vía `/map/save`).
-- **Pendiente de probar en un entorno ROS 2 Humble real, en Unreal y en vuelo**:
-  `colcon build` y los launch no se pudieron ejecutar en el entorno donde se
-  escribió el código. Los nombres de tópicos y campos de PX4 v1.17 se
+- **Con ROS 2 real** (Humble y Jazzy, `colcon build`): `launch_fake_sim.sh` +
+  panel, y **Gazebo Harmonic + PX4 v1.17 SITL + uXRCE-DDS** en la casa cerrada
+  con lidar y con cámara de profundidad: misión de mapeo completa (`DONE`,
+  83–87 % del área, paredes planas, escombros irregulares, caja y columna como
+  obstáculos). Ver docs/gazebo.md §3 y §5. Esas pruebas encontraron 4 errores
+  que el ROS simulado no veía (paquetes sin `__init__.py`, parámetro de lista
+  vacía, nombre `_clients` del nodo, severidad del logger); el ROS simulado de
+  `qa/` ahora los reproduce.
+- **Pendiente: Unreal y vuelo real.** Los nombres de tópicos y campos de PX4 v1.17 se
   verificaron contra `px4_msgs` `release/1.17` y el código fuente de PX4 v1.17.0;
   los de Cosys-AirSim, contra su wrapper ROS 2.

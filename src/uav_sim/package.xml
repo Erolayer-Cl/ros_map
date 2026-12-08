@@ -3,7 +3,7 @@
 <package format="3">
   <name>uav_sim</name>
   <version>0.1.0</version>
-  <description>Casos de prueba: escenarios YAML que se crean en Unreal (Cosys-AirSim) o se simulan offline, PX4+lidar falso para probar sin GPU.</description>
+  <description>Casos de prueba: escenarios YAML que se crean en Unreal (Cosys-AirSim) o se simulan offline, PX4+lidar falso para probar sin GPU, mundos de Gazebo generados desde los escenarios.</description>
   <maintainer email="ibanezignacio2005@gmail.com">ignacio</maintainer>
   <license>MIT</license>
 
@@ -11,6 +11,9 @@
   <depend>px4_msgs</depend>
   <depend>uav_wall_mapping</depend>
   <depend>uav_mission</depend>
+  <exec_depend>uav_dashboard</exec_depend>
+  <!-- gazebo.launch.py usa ros_gz_bridge de Gazebo Harmonic: en Humble viene de
+       packages.osrfoundation.org (ros-humble-ros-gzharmonic), no de rosdep. -->
   <depend>sensor_msgs</depend>
   <depend>visualization_msgs</depend>
   <depend>geometry_msgs</depend>

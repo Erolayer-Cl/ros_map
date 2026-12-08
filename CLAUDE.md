@@ -67,6 +67,8 @@ PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m uav_sim.c
 ```
 
 Con ROS: `colcon build --symlink-install`, `./launch_fake_sim.sh <escenario>`.
+Gazebo + PX4 SITL + panel: `./launch_sim_gazebo.sh` (docs/gazebo.md); panel sin
+ROS: `python3 -m uav_sim.closed_loop --escenario 15_casa_cerrada --panel 8080`.
 Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
 
 ## Arquitectura (ver docs/arquitectura.md)
@@ -87,7 +89,26 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   geometría para offline, `fake_px4_world` y `spawn_unreal.py`. Cada uno tiene un
   bloque `esperado:` que verifica `test_closed_loop.py`.
 
+- `uav_dashboard`: panel HTTP (stdlib, sin dependencias). `dashboard_core` es
+  puro Python (estado + servidor); `dashboard_node` y `closed_loop --panel` lo
+  alimentan. Órdenes por POST con cabecera `X-Panel: 1` (token opcional).
+- Gazebo: los mundos `.sdf` se generan de los escenarios (`gazebo_world.py`,
+  NED→ENU); `test_gazebo_world.py` exige que los de `gazebo/worlds/` estén al día.
+
 ## Trampas conocidas (no deshacer)
+
+- ROS real (encontradas en Gazebo, el ROS falso de `qa/` ahora las reproduce):
+  cada paquete Python necesita `__init__.py` (si no, `colcon build` sin
+  symlink no instala nada); un parámetro con default `[]` se declara con tipo
+  (`Parameter.Type.DOUBLE_ARRAY`) y se lee con fallback; no usar
+  `self._clients` en un `Node` (es de rclpy); un mismo renglón de logger no
+  puede cambiar de severidad (if/elif con una llamada por nivel).
+- Gazebo: las nubes del lidar y de la cámara de profundidad vienen en FLU
+  (no óptico). Todo en tiempo simulado: `UXRCE_DDS_SYNCT=0`, puente de
+  `/clock`, `use_sim_time` en mapper y misión. `NAV_DLL_ACT=0` se pone con
+  `px4-param set` después del arranque (el airframe lo pisa). Con GPS simulado
+  el EKF deriva 0.1–0.3 m y las paredes salen todas irregulares: por eso
+  `POSICION=vision` (odometría de Gazebo como visión externa) es el default.
 
 - Hardening (docs/hardening.md): NaN es "no sé", nunca "libre" (`inf` sí es
   libre). Todo nodo hereda `GuardedNodeMixin` ANTES que `Node` (una excepción
@@ -176,7 +197,11 @@ Estado:
   lejos del camino (7b), cámara configurada como lidar (9d, lenta).
 - Hardening (hecho, docs/hardening.md): 111 unitarias, fuzzer 29/29, los 3
   nodos con basura en vuelo terminan la misión; QA sin cambios (61/65).
-- Pendiente: probar con ROS 2 real / Unreal / vuelo.
+- Gazebo + panel HTTP (rama `ccr-88dfc3da-9dyrez`): escenario cerrado
+  `15_casa_cerrada`, `launch_sim_gazebo.sh`, paquete `uav_dashboard`. Probado
+  con ROS 2 real (Humble y Jazzy) y Gazebo Harmonic + PX4 v1.17 SITL: mapeo
+  completo con lidar (5 planas, 87 %) y con cámara (3 planas, 83 %).
+- Pendiente: probar en Unreal y en vuelo.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre
   fronteras en QA 9c) está en docs/evasion-entornos-reales.md §4.
