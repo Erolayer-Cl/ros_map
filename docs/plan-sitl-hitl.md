@@ -147,7 +147,7 @@ repetición). **La primera corrida con el dron la hacés vos** siguiendo
 | A | E2/E3: paredes cortadas en las esquinas y por tipo. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
 | B | SITL `ideal`: modelo, airframe, flujo óptico, piso con textura (E9), aviso de fuente de posición (E6), `./sala.sh sitl`. | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
 | C | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
-| D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | La Pixhawk real "vuela" una misión entera desde la Jetson con el RC en la mano. |
+| D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | Cada etapa se corre con un comando y deja una carpeta que se puede repetir en la PC. |
 | E | Partir archivos grandes, README de una página (F3, F4). | Sin cambio de comportamiento: las tablas de B/C dan igual. |
 | F | Etapa `sih` opcional (§3.4), si hace falta. | Misión completa con la placa real sin hélices. |
 
