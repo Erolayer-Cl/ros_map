@@ -1,0 +1,53 @@
+# mapper_node con la cámara estéreo del dron real: Waveshare IMX219-83
+# (dos IMX219 de 8 MP, base 60 mm, 73° H x 50° V, IMU ICM20948).
+#
+# Es estéreo PASIVA: la cámara entrega dos imágenes, no profundidad. La nube
+# hay que calcularla en la Jetson, p. ej.:
+#   - stereo_image_proc (ROS 2, CPU): disparidad SGBM -> /stereo/points2.
+#   - Isaac ROS ESS / Bi3D (GPU, TensorRT): más denso en superficies lisas.
+# Las dos publican la nube en el marco ÓPTICO de la cámara izquierda
+# (z adelante, x derecha, y abajo).
+#
+# Error de profundidad: dz ≈ z² · dd / (f · B). Con 640 px de ancho
+# (f ≈ 430 px), B = 0.06 m y 0.25 px de error de disparidad:
+#   1 m: 1 cm   2 m: 4 cm   3 m: 9 cm   4 m: 15 cm   6 m: 35 cm
+# Por eso el alcance útil se corta en 4 m (con 1280 px el error es la mitad).
+#
+# Paredes lisas (blancas, sin textura): la estéreo pasiva NO ve nada ahí, no
+# hay puntos. Por eso no_hit_free_range = 0: un hueco en la nube es "no sé",
+# nunca "libre" (si no, el mapper borraría la pared que no puede ver). El
+# costo: en salas grandes el centro se marca más lento (QA 9c). Si las
+# paredes del lugar son lisas, conviene un telémetro frontal (ver CLAUDE.md).
+/**:
+  ros__parameters:
+    cloud:
+      topics: ['/stereo/points2']
+      axes: ['optical']
+      mount_xyz: [0.12, 0.0, 0.0]     # MEDIR: centro de la cámara izq. en FRD
+      mount_rpy_deg: [0.0, 0.0, 0.0]
+      max_rate: 10.0
+      downsample: 0.08
+
+    map:
+      resolution: 0.1
+      min_height: 0.3
+      max_height: 8.0
+      max_height_above_drone: 1.0
+      sensor_fov_deg: 73.0            # FOV horizontal de la IMX219-83
+      no_hit_free_range: 0.0          # ver arriba: sin textura = sin datos
+      min_range: 0.3                  # con 60 mm de base, más cerca no hay disparidad útil
+      max_range: 4.0
+
+    walls:
+      flat_max_rms: 0.10              # ruido de la estéreo a 3-4 m; 0.08 con lidar
+
+    self_filter:
+      box: [-0.5, 0.5, -0.5, 0.5, -0.35, 0.4]   # cuerpo FRD: medir el dron real
+
+    sectors:
+      range: 4.0                      # también el tope de velocidad: frenar en 4 m
+      from_map: true                  # imprescindible: la cámara sólo ve adelante
+      sensor_timeout: 0.4
+      min_points: 3                   # la estéreo tiene puntos sueltos falsos
+
+    output_dir: ~/ros_map_mapas

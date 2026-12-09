@@ -147,9 +147,12 @@ modificar después.
 |---|---|---|---|---|---|
 | 0 (hoy) | 87 % / 5 / 2 / 2 / – | 89 % / 4 / 7 / 4 / 0.52 m | 62/65, 0 choques | 1 504 | ~140 |
 
-## 6. Decisiones que necesito del usuario
+## 6. Decisiones del usuario (2026-12)
 
-1. **¿Se mantiene la misión por waypoints** o queda sólo "mapear sala"? (Sacarla simplifica el core y el panel.)
-2. **¿Unreal/AirSim a `extras/`** o se borra?
-3. **Sensor del dron real**: ¿cámara de profundidad frontal (lo recomendado, ver CLAUDE.md) como perfil por defecto?
-4. **HTTPS autofirmado** (aviso del navegador la primera vez) ¿alcanza, o hace falta un certificado sin aviso?
+1. **Sólo "mapear sala"**: los waypoints salen de lo visible (quedan internos para QA).
+2. **Unreal/AirSim a `extras/`**; Gazebo es el simulador.
+3. **El dron es autónomo**: despega, explora, escanea, vuelve y aterriza solo.
+4. **Sensor del dron real: Waveshare IMX219-83 estéreo** → perfil
+   `mapper_imx219_stereo.yaml`. Consecuencia: paredes lisas sin datos; la fase 5
+   suma "libre sólo si lo confirma un telémetro frontal" (QA 9f: 41 % hoy).
+5. **HTTPS autofirmado** (hecho en fase 1): aviso del navegador la primera vez.

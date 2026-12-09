@@ -20,11 +20,16 @@ Obsidian), `UAVinformaticaignacio/Jetson_pruebas` y la organización
 `feat/yolo-y-mision`). Ninguno trae una lista de componentes con modelos.
 
 - **Cámaras: una mirando al frente y una mirando abajo** (dicho por el usuario).
-  Modelos sin definir (el usuario todavía no eligió la frontal). Recomendado:
-  frontal **RealSense D455** (o Orbbec Gemini 336L), ambas con nube en marco
-  óptico → `mapper_realsense.yaml` sirve tal cual salvo tópico y montaje;
-  abajo, para posición sin GPS, un sensor de flujo óptico con telémetro
-  (Holybro H-Flow / ARK Flow, DroneCAN a la 6C) antes que una cámara.
+  La frontal es una **Waveshare IMX219-83** (foto del usuario, 2026-12): estéreo
+  PASIVA, dos IMX219 de 8 MP, base 60 mm, 73° H x 50° V, IMU ICM20948, CSI a
+  la Orin NX. No da profundidad: la nube se calcula en la Jetson
+  (`stereo_image_proc` o Isaac ROS ESS) → perfil `mapper_imx219_stereo.yaml`
+  (4 m, `no_hit_free_range` 0: una pared lisa no da puntos y no puede quedar
+  "libre"). Error ≈ z²·0.25/(f·0.06): 4 cm a 2 m, 15 cm a 4 m (640 px).
+  QA 9e/9f: esquiva bien, pero mapea sólo el 41 % de la habitación. Falta un
+  telémetro frontal que confirme el espacio libre. Abajo, para posición sin
+  GPS: un sensor de flujo óptico con telémetro (Holybro H-Flow / ARK Flow,
+  DroneCAN a la 6C), o VIO con la misma estéreo + su IMU.
 - **No hay lidar.** Ningún repo lo nombra como componente: la wiki sólo dice
   "sensores (GPS, cámara, lidar)" de forma genérica, y la rama de la org esquiva
   con 5 sensores `Distance` (rangefinders 1D) de AirSim + cámara frontal para YOLO.
@@ -38,10 +43,11 @@ Obsidian), `UAVinformaticaignacio/Jetson_pruebas` y la organización
 
 Consecuencias para este stack:
 - El mapeo y la evasión necesitan **puntos 3D**. Una cámara RGB sola no sirve:
-  la frontal tiene que ser **de profundidad** (RealSense D435i/D455, OAK-D,
-  Orbbec) → usar `mapper_realsense.yaml` (FOV ~87°, `no_hit_free_range` 3 m).
+  la frontal tiene que dar profundidad: la IMX219-83 estéreo la da calculándola
+  en la Jetson (`mapper_imx219_stereo.yaml`); una activa (RealSense/OAK-D/Orbbec,
+  `mapper_realsense.yaml`) ve también paredes lisas.
   Con una webcam común sólo queda YOLO, no paredes.
-- Con cámara frontal el dron ve ~87°: hay que girar para ver los costados (la
+- Con cámara frontal el dron ve ~73°: hay que girar para ver los costados (la
   exploración ya lo hace) y no hay nada atrás. Considerar 2-4 rangefinders
   laterales/traseros a `/fmu/in/obstacle_distance` o como sectores extra.
 - La cámara de abajo no entra al mapper (la franja de altura descarta el piso):

@@ -26,6 +26,14 @@ CAMARA = dict(channels=24, vertical_min_deg=-29.0, vertical_max_deg=29.0,
 # Lo que fija src/uav_wall_mapping/config/mapper_realsense.yaml (mapper_node).
 CAMARA_MAPPER = dict(resolution=0.1, sensor_fov_deg=87.0, no_hit_free_range=3.0, min_range=0.3,
                      max_range=6.0, sector_range=6.0, sectors_from_map=True)
+# Estéreo pasiva Waveshare IMX219-83 (mapper_imx219_stereo.yaml): 73° x 50°,
+# 4 m, ruido ~5 cm a 2-3 m y 30 % de puntos perdidos (zonas sin textura).
+ESTEREO = dict(channels=20, vertical_min_deg=-25.0, vertical_max_deg=25.0,
+               horizontal_samples=100, horizontal_fov_deg=73.0, max_range=4.0,
+               mount_frd=(0.12, 0.0, 0.0), noise_std=0.05)
+ESTEREO_MAPPER = dict(resolution=0.1, sensor_fov_deg=73.0, no_hit_free_range=0.0, min_range=0.3,
+                      max_range=4.0, sector_range=4.0, sectors_from_map=True)
+ESTEREO_PERCEPCION = {'perdidos': 0.3}
 # Montaje de producción de mapper_mid360.yaml: 5 cm adelante, 12 cm arriba,
 # inclinado 20° hacia abajo; min_range 0.4.
 MID360 = dict(mount_frd=(0.05, 0.0, -0.12), mount_rpy_deg=(0.0, -20.0, 0.0))
@@ -265,6 +273,15 @@ CASES = [
     dict(id='9d_camara_habitacion_cl', grupo='9 cámara',
          titulo='cámara 87°/6 m, mapeo 06_habitacion (closed_loop tal cual)',
          escenario='06_habitacion', lidar=dict(CAMARA), esperado={'cobertura_min': 0.85}),
+
+    dict(id='9e_estereo_trampaU', grupo='9 cámara',
+         titulo='estéreo IMX219-83 73°/4 m, ruido 5 cm, 30 % perdidos, en 05_trampa_U + rumbo',
+         escenario='05_trampa_U', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), rumbo_sensor=True),
+    dict(id='9f_estereo_habitacion', grupo='9 cámara',
+         titulo='estéreo IMX219-83 73°/4 m, mapeo 06_habitacion + rumbo',
+         escenario='06_habitacion', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), rumbo_sensor=True, esperado={'cobertura_min': 0.85}),
 
     # ---------------- 10: combinado "día real" ----------------
     dict(DIA_REAL, id='10a_dia_real_trampaU', grupo='10 combinado',

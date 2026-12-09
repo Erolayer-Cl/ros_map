@@ -26,6 +26,13 @@ conocidos: puertas de 1.2 m (2a, 2f; 15 cm por lado con un dron de 0.9 m), el
 rastro de una caja que se detuvo y se fue lejos del camino (7b). La cámara
 configurada como lidar (9d) pasa desde el paso lento entre obstáculos.
 
+Estéreo IMX219-83 (9e, 9f; 67 casos en total, 63/67): 9e esquiva bien pero
+clasifica mal las paredes (ruido de 5 cm). 9f FALLA: con
+`no_hit_free_range` 0 cubre 41 %. Con 2 m llega a la cobertura en 262 s y con
+3 m en 183 s, pero eso no es seguro: una pared lisa, que la estéreo no ve,
+quedaría tallada como libre. Arreglo previsto: dar por libre sólo lo que
+confirme un telémetro frontal (fase 5 de docs/plan-sencillo.md).
+
 ## Robustez (`qa/fuzz`, `qa/nodos`)
 
 - `qa/fuzz/fuzz_core.py`: 29 entradas basura contra la lógica pura (NaN, nubes
