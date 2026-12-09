@@ -1,20 +1,18 @@
-# Plan: qué falta arreglar + SITL (hardware ideal) + HITL (hardware real)
+# Plan: qué falta arreglar + SITL (simulación) + HITL (pruebas físicas)
 
 Fecha: 2026-12. Sigue a [plan-sencillo.md](plan-sencillo.md) (fases 1 y 2 hechas).
 
-Fuentes de PX4: [HITL](https://docs.px4.io/main/en/simulation/hitl), [simulación en hardware](https://docs.px4.io/main/en/simulation/hardware), [SIH en la placa](https://docs.px4.io/main/en/sim_sih/hardware).
+Idea: dos scripts. El SITL tiene el hardware ideal y se usa para decidir y
+probar la lógica. El HITL es el dron real con lo que hay, para las pruebas
+físicas.
 
-Idea: dos pruebas antes de volar, cada una con un propósito.
-
-| | **SITL** (`./sala.sh sitl`) | **HITL** (`./sala.sh hitl`) |
+| | **SITL** (`./sala.sh sitl`) | **HITL** (`./sala.sh hitl <etapa>`) |
 |---|---|---|
-| Para qué | Probar la **lógica** con el **hardware ideal**, el recomendado en [dron-minimo.md](dron-minimo.md): decidir qué comprar y qué tiene que andar. | Probar el **hardware que hay**: la Pixhawk 6C, el cable serie, la Jetson, el WiFi del panel, el RC. Todo menos volar de verdad. |
-| Dónde corre PX4 | En la PC (PX4 SITL) | **En la Pixhawk 6C**, en modo SIH: la física la calcula la misma placa |
-| Dónde corre este stack | En la PC | **En la Jetson**, igual que en vuelo |
-| Mundo y sensores | Gazebo Harmonic | Mundo del escenario (sintético, o Gazebo en la PC copiando la pose de la Pixhawk) |
-| Posición | Flujo óptico simulado (ideal) o visión | La de SIH (simulada en la placa) |
-| Reloj | Simulado | Real |
-| Hélices | — | **SIEMPRE SACADAS** |
+| Para qué | Probar la **lógica** con el **hardware ideal** (el de [dron-minimo.md](dron-minimo.md)): decidir qué comprar y qué tiene que andar. | **Pruebas físicas con el dron real** y el hardware que hay, por etapas, de la mesa al mapeo completo. |
+| PX4 | SITL en la PC | La Pixhawk 6C |
+| Este stack | En la PC | En la Jetson |
+| Sensores | Gazebo Harmonic | Los reales: IMX219-83, GPS (y lo que se sume) |
+| Qué queda | Tabla ideal / actual para decidir la compra | Un registro por prueba (rosbag + logs + chequeos) que se puede **reproducir después en la PC** |
 
 ---
 
@@ -77,58 +75,68 @@ Meta: `ideal` ≥ 85 % en 15 y 16. `actual` documentado tal como dé.
 
 ---
 
-## 3. HITL: la Pixhawk y la Jetson de verdad
+## 3. HITL: pruebas físicas con el dron real
 
-PX4 sólo documenta HITL clásico (`SYS_HITL=1`) con **Gazebo Classic**, que ya
-no se mantiene. La alternativa oficial es **SIH** (*Simulation-In-Hardware*):
-la física del dron corre **dentro de la Pixhawk** y reemplaza a los sensores
-reales. La Pixhawk 6C está en la lista de placas soportadas (`px4_fmu-v6c_default`
-trae SIH). El resto es idéntico al vuelo: TELEM2 → Jetson por serie,
-MicroXRCEAgent, este stack, el panel por WiFi.
+`./sala.sh hitl <etapa>` en la Jetson. Es `./sala.sh dron` con tres cosas
+más:
+1. **Chequeos antes de cada etapa.** Si uno falla, no arranca y dice por qué.
+2. **Límites propios de la etapa** (altura, velocidad, geocerca, qué órdenes
+   se permiten).
+3. **Grabación de todo** en `~/ros_map_pruebas/<fecha>_<etapa>/`.
 
-```
-  Pixhawk 6C (SIH: física + sensores simulados, PX4 real)
-      │ TELEM2, 921600 baudios (el cable de verdad)
-  Jetson Orin NX: MicroXRCEAgent + mapper + misión + panel HTTPS
-      │ nube de puntos simulada desde la pose real de la Pixhawk
-  sensor sintético (en la Jetson)  o  Gazebo en la PC copiando la pose (nivel 2)
-      │ WiFi
-  notebook/celular: https://<jetson>:8443/
-```
+### 3.1 Etapas
 
-Dos niveles:
+Se avanza a la siguiente sólo si la anterior salió bien. El script recuerda
+cuál se aprobó y avisa si se salta alguna.
 
-| Nivel | Sensor | Qué prueba además | Costo |
-|---|---|---|---|
-| **1 (primero)** | `fake_px4_world` en modo "sólo sensor": toma la pose **real** de PX4 (`/fmu/out/...`) y genera la nube del escenario YAML con las características de la cámara (73°, 4 m, ruido, huecos). Corre en la Jetson. Nada en la PC salvo el navegador. | Enlace serie, latencias reales, CPU de la Jetson, failsafes de PX4 reales (RC, offboard perdido), panel por WiFi. | Bajo: reusa `world.py`. |
-| 2 | Gazebo en la PC con el modelo `x500_estereo`, **teletransportado a la pose de la Pixhawk** (`/world/<w>/set_pose`, 50 Hz). Las dos imágenes viajan a la Jetson y ahí corre el cálculo de profundidad real (Isaac ROS ESS / `stereo_image_proc`). | **El cálculo de profundidad en la GPU de la Jetson**: carga, latencia y temperatura. | Alto: ~9 MB/s de imágenes (cable Ethernet recomendado; WiFi justo). |
+| Etapa | Hélices | Qué se hace | Qué se mira | El stack puede |
+|---|---|---|---|---|
+| `banco` | **sacadas** | Dron en la mesa, todo encendido. | Enlace serie (tasa real de pose ≥ 50 Hz y de setpoints ≥ 20 Hz), cámara publicando, Jetson (CPU, temperatura, modo de energía), panel por WiFi, RC (el corte de motores y el paso a manual se ven en PX4). Arma, sube los motores sin hélices y se prueba "Aterrizar YA" / Ctrl-C / cortar el WiFi / apagar la Jetson. | armar sin despegar (prueba de offboard en tierra) |
+| `a_mano` | **sacadas** | **Caminar con el dron en la mano** por la sala, a la altura de vuelo, girando despacio. | Que el **mapa se arme bien sin volar**: paredes en su lugar, posición sin deriva al volver al punto de partida (error de cierre), cobertura. Es la prueba más barata de cámara + posición + mapeo. | sólo mirar (misión apagada) |
+| `manual` | puestas | Vuelo **manual con el RC**, en un lugar amplio. El stack mapea y propone evasión, pero no manda nada. | Lo mismo que `a_mano` con vibraciones y hélices: nube con ruido, auto-impactos, deriva en vuelo. | sólo mirar |
+| `hover` | puestas | Despegue en offboard a **1 m**, quieto 20 s, aterriza. Geocerca de 2 m. | Que offboard tome y suelte bien y que el RC lo pise siempre. | despegar, quedarse, aterrizar |
+| `obstaculo` | puestas | Ir 4 m hacia adelante con una caja grande en el medio, a 0.5 m/s. | Frenado y desvío reales; despeje mínimo. | ir a un punto |
+| `sala` | puestas | `Mapear sala` completo, con área y velocidad bajas y el RC en la mano. | El resultado final: plano, cobertura, tiempo. | todo |
 
-Partes:
-1. `fake_px4_world --solo-sensor` (o un nodo nuevo `synthetic_sensor`): sin PX4
-   falso, sólo nube. Perfil `estereo` con huecos al azar y paredes lisas sin
-   puntos (marcadas en el escenario).
-2. `./sala.sh hitl` en la Jetson. Hace lo mismo que `./sala.sh dron` y además:
-   - verifica que la Pixhawk esté en SIH (pregunta por MAVLink en el USB, o
-     avisa en grande si no lo puede verificar: **un HITL con la Pixhawk en modo
-     normal arma los motores de verdad**);
-   - levanta el sensor sintético del escenario de `simulacion.escenario`;
-   - el panel muestra "HITL" en rojo.
-3. `./sala.sh pixhawk sih|normal` (con `pymavlink` por USB): pone o saca el
-   modo SIH (`SYS_AUTOSTART=1100` `rc_quad_x_sih.hil` + reinicio) y guarda una copia
-   de los parámetros antes de tocarlos (`~/ros_map_logs/params_<fecha>.params`).
-   Alternativa sin script: QGroundControl (los pasos van en
-   `docs/hitl.md`).
-4. Checklist en `docs/hitl.md`: hélices sacadas, batería o USB, RC encendido
-   (probar el corte de motores y el paso a manual **con el RC real**), timeouts de
-   offboard, ver en el panel que la pose avanza y que la nube sigue al dron.
+### 3.2 Chequeos automáticos (antes de cada etapa)
 
-Qué tiene que salir del HITL antes del primer vuelo:
-- tasa real de `/fmu/out/vehicle_local_position_v1` y de los setpoints por el
-  serie a 921600 (el panel la muestra; meta ≥ 50 Hz pose, 20 Hz setpoints);
-- CPU/temperatura de la Jetson durante un mapeo completo;
-- que Ctrl-C, "Aterrizar YA", perder el WiFi y apagar la Jetson terminen en
-  aterrizaje (en SIH se ve en el panel y en QGroundControl);
-- que el RC real puede tomar el control en cualquier momento.
+- Los tópicos de PX4 llegan, a qué tasa, y que el reloj de la Pixhawk y el de
+  la Jetson están sincronizados.
+- **Fuente de posición** (E6): si es GPS adentro, o no hay posición válida, no
+  arranca nada que vuele. Lo dice en la consola y en el panel.
+- La nube de la cámara llega, con cuántos puntos y con qué edad. Si apunta a
+  una pared conocida, la distancia tiene que ser razonable (montaje bien medido).
+- RC presente (vuelo) y batería sobre el mínimo de la etapa.
+- `config/sala.yaml` válido; radio del dron y montaje de la cámara cargados.
+- Espacio en disco para la grabación.
+
+### 3.3 Grabación y repetición en la PC
+
+Cada prueba guarda un **rosbag** de lo que entra al stack (nube, pose, estado
+de PX4) y de lo que sale (setpoints, sectores, mapa), más los logs, el
+resultado de los chequeos, el `sala.yaml` usado y el log de PX4 (`.ulg`,
+descargado al terminar si se puede).
+
+En la PC, `./sala.sh repetir <carpeta>` pasa el rosbag por el mapper y muestra
+el mapa en el panel. Así se ajustan parámetros con datos reales **sin volver a
+volar**, y se puede hacer una prueba nueva de QA con lo que pasó.
+
+### 3.4 Opcional: SIH (simulación dentro de la Pixhawk)
+
+Si se quiere probar la misión completa con la Pixhawk y la Jetson reales antes
+de poner hélices, PX4 tiene SIH: la física corre dentro de la placa, y la 6C lo
+soporta ([SIH en la placa](https://docs.px4.io/main/en/sim_sih/hardware)). El
+HITL clásico de PX4 sólo está documentado con Gazebo Classic, que está
+discontinuado ([HITL](https://docs.px4.io/main/en/simulation/hitl)). SIH
+quedaría como etapa `sih`, entre `banco` y `manual`, con un sensor sintético.
+Sólo si hace falta.
+
+### 3.5 Lo que no se puede probar acá
+
+En esta máquina no hay Pixhawk ni Jetson. Las etapas se prueban con PX4 SITL y
+el ROS falso de `qa/nodos` haciendo de dron (chequeos, límites, grabación,
+repetición). **La primera corrida con el dron la hacés vos** siguiendo
+`docs/pruebas-fisicas.md`, que es la lista de pasos para imprimir.
 
 ---
 
@@ -139,9 +147,9 @@ Qué tiene que salir del HITL antes del primer vuelo:
 | A | E2/E3: paredes cortadas en las esquinas y por tipo. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
 | B | SITL `ideal`: modelo, airframe, flujo óptico, piso con textura (E9), aviso de fuente de posición (E6), `./sala.sh sitl`. | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
 | C | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
-| D | HITL nivel 1: sensor sintético, `./sala.sh hitl`, `./sala.sh pixhawk`, `docs/hitl.md`. | La Pixhawk real "vuela" una misión entera desde la Jetson con el RC en la mano. |
+| D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | La Pixhawk real "vuela" una misión entera desde la Jetson con el RC en la mano. |
 | E | Partir archivos grandes, README de una página (F3, F4). | Sin cambio de comportamiento: las tablas de B/C dan igual. |
-| F | HITL nivel 2 (Gazebo espejo + profundidad en la GPU), cuando la cámara esté conectada a la Jetson. | Carga real de la Jetson con la cámara. |
+| F | Etapa `sih` opcional (§3.4), si hace falta. | Misión completa con la placa real sin hélices. |
 
 Cada fase: `TODOS=1 ./run_tests.sh` OK, QA no peor que hoy (62/65 + 9e; 9f es
 el que tiene que mejorar en C), y una corrida de Gazebo anotada.
@@ -157,4 +165,4 @@ siguiendo `docs/hitl.md`.
    Propuesta: `ideal` en `sala.sh sitl`, y `actual` con una línea en `sala.yaml`.
 2. ¿Cuál telémetro frontal? Propuesta: TF-Luna (8 m, serie/I2C, barato) a la
    Jetson por USB-serie, no a la Pixhawk: así lo lee el mapper directo.
-3. HITL nivel 2: ¿la PC y la Jetson pueden ir por cable Ethernet en el banco?
+3. ¿Hay un lugar amplio (gimnasio, galpón) para las etapas `manual` a `obstaculo`, antes de la sala?
