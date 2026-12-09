@@ -144,7 +144,7 @@ repetición). **La primera corrida con el dron la hacés vos** siguiendo
 
 | Fase | Qué | Resultado visible |
 |---|---|---|
-| A | E2/E3: paredes cortadas en las esquinas y por tipo. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
+| A ✅ | E2/E3: paredes cortadas en las esquinas y por tipo. Hecho: Gazebo caso 16 = 7 planas / 5 irregulares / 8 obstáculos, sin diagonales que crucen la sala. Queda: la mitad este del tabique y el muro en L a veces salen irregulares. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
 | B | SITL `ideal`: modelo, airframe, flujo óptico, piso con textura (E9), aviso de fuente de posición (E6), `./sala.sh sitl`. | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
 | C | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
 | D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | Cada etapa se corre con un comando y deja una carpeta que se puede repetir en la PC. |
