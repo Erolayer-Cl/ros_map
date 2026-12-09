@@ -63,6 +63,12 @@ class SalaTest(unittest.TestCase):
         self.assertEqual(sala.problems(cfg), [])
         self.assertEqual(cfg['simulacion']['dron'], 'camara')
 
+    def test_valores_con_forma_equivocada_no_rompen(self):
+        for text in ('simulacion:\n  dron: [ideal]\n', 'simulacion:\n',
+                     'simulacion: ideal\n', 'dron:\n  sensor: {a: 1}\n'):
+            probs = sala.problems(sala.load(_write(text)))
+            self.assertTrue(probs, text)
+
     def test_otro_tamanio_de_dron_sigue_siendo_valido(self):
         for radius, margin in ((0.25, 0.2), (0.45, 0.1), (0.8, 0.5)):
             cfg = sala.load(_write(f'seguridad:\n  radio_dron: {radius}\n  margen: {margin}\n'))

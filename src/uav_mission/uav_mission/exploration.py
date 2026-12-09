@@ -52,7 +52,31 @@ def _near_occupied(values, radius_cells, occupied_threshold=65):
     return out
 
 
-def find_frontiers(snapshot, area=None, free_threshold=35, min_size=5, clearance=0.0):
+def _split_cluster(group, tile_cells, min_size):
+    """Parte un grupo de celdas (fila, col) en baldosas de `tile_cells` de lado.
+    Las baldosas con pocas celdas se juntan con la vecina más grande para no
+    perder fronteras (la suma siempre cubre todo el grupo)."""
+    g = np.asarray(group)
+    span = g.max(axis=0) - g.min(axis=0)
+    if tile_cells <= 0 or max(span) <= tile_cells:
+        return [group]
+    keys = np.floor((g - g.min(axis=0)) / tile_cells).astype(int)
+    tiles = {}
+    for cell, key in zip(group, map(tuple, keys)):
+        tiles.setdefault(key, []).append(cell)
+    big = {k: v for k, v in tiles.items() if len(v) >= min_size}
+    if not big:
+        return [group]
+    for key, cells in tiles.items():
+        if key in big:
+            continue
+        nearest = min(big, key=lambda k: (k[0] - key[0]) ** 2 + (k[1] - key[1]) ** 2)
+        big[nearest].extend(cells)
+    return list(big.values())
+
+
+def find_frontiers(snapshot, area=None, free_threshold=35, min_size=5, clearance=0.0,
+                   max_extent=3.0):
     """Fronteras (agrupadas) de la grilla, opcionalmente limitadas a un área.
 
     Fuera de la grilla se considera desconocido: la grilla crece a medida que el
@@ -62,6 +86,12 @@ def find_frontiers(snapshot, area=None, free_threshold=35, min_size=5, clearance
     quedan a más de esto de un obstáculo. Una frontera pegada a una pared (lo
     desconocido de atrás de una caja, la rendija de una pared) no se puede
     alcanzar sin chocar: si no tiene ninguna celda despejada, se descarta.
+
+    `max_extent` (m): una frontera más larga se parte en trozos de ese tamaño,
+    cada uno con su objetivo. Con una cámara de poco alcance todo lo visto queda
+    rodeado por UNA frontera en anillo; su objetivo (la celda más cerca del
+    centro) caía al lado del dron, se descartaba por estar "encima" y el mapeo
+    terminaba como completo con 30 % (QA 9f/9i).
     """
     values = np.pad(snapshot.values, 1, constant_values=-1)
     on = snapshot.origin_n - snapshot.resolution
@@ -94,8 +124,9 @@ def find_frontiers(snapshot, area=None, free_threshold=35, min_size=5, clearance
                         cells.remove(other)
                         queue.append(other)
                         group.append(other)
-        if len(group) >= min_size:
-            clusters.append(group)
+        if len(group) < min_size:
+            continue
+        clusters.extend(_split_cluster(group, max_extent / snapshot.resolution, min_size))
 
     out = []
     res = snapshot.resolution

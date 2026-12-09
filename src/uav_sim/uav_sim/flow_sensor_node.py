@@ -57,7 +57,8 @@ class FlowSensorSim(GuardedNodeMixin, Node):
 
     def _on_range(self, msg):
         value = msg.ranges[0] if len(msg.ranges) else math.nan
-        self._range = float(value) if math.isfinite(value) else math.inf
+        # NaN = "no sé" (no hay eco válido); el emulador da calidad 0 igual.
+        self._range = float(value)
         self._range_t = self._stamp(msg)
 
     def _on_odom(self, msg):

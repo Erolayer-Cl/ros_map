@@ -127,6 +127,25 @@ def range_to_xyz(distance, min_range, max_range):
     return np.array([[float(distance), 0.0, 0.0]])
 
 
+def classify_range(distance, min_range, max_range):
+    """Lectura de un telémetro de un rayo -> 'hit', 'free' o 'unknown'.
+
+    'free' (sin eco: inf o >= casi `max_range`) es "no hay nada hasta el
+    alcance": evidencia débil de espacio libre. NaN, <= 0 o por debajo de
+    `min_range` es 'unknown': NaN es "no sé" (docs/hardening.md) y un TF-Luna
+    por debajo de 0.2 m puede estar tapado por algo pegado, que no es libre.
+    """
+    try:
+        d = float(distance)
+    except (TypeError, ValueError):
+        return 'unknown'
+    if math.isnan(d) or d <= max(float(min_range), 0.0):
+        return 'unknown'
+    if math.isinf(d) or d >= float(max_range) * 0.98:
+        return 'free'
+    return 'hit'
+
+
 def outside_box(points, box):
     """Máscara de los puntos (N, 3) que quedan FUERA de una caja alineada
     `[xmin, xmax, ymin, ymax, zmin, zmax]` (en el marco en que estén los

@@ -475,6 +475,8 @@ def run_case(spec, repo=DEFAULT_REPO, max_time=None, verbose=False):
                   lidar=lidar, overrides=dict(spec.get('overrides', {})),
                   collision_radius=ctx.collision_radius, seed=int(spec.get('semilla', 0)),
                   verbose=verbose)
+    if spec.get('telemetros') is not None:
+        kwargs['rangefinders'] = list(spec['telemetros'])
     params = inspect.signature(cl.run).parameters
     kwargs = {k: v for k, v in kwargs.items() if k in params}
     t0 = time.monotonic()

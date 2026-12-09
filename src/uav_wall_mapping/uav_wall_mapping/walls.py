@@ -523,6 +523,7 @@ class WallExtractor:
         if len(pts4) < self.min_cells:
             return []
 
+        self._junction_pts = []
         graph = _Graph(pts4[:, :2], self.spine_res, self.link_distance)
         walls = []
         for component in graph.components(range(len(graph))):
@@ -618,6 +619,13 @@ class WallExtractor:
             if (j - k) * size < self.min_flat_length and dirty.any():
                 dirty[k:j] = True
         pieces = _runs(dirty, True) + _runs(dirty, False)
+        # Lo que quedó adentro de un tramo sucio (irregular) no se descarta.
+        drop &= ~dirty[idx]
+        if drop.any():
+            # No cuentan para la planitud de ESTA pared, pero no se pierden:
+            # `_postprocess` los rescata si ninguna pared plana los explica
+            # (una pilastra; las celdas de la pared que llega en T, no).
+            self._junction_pts.append(pts4[drop])
         if len(pieces) == 1:
             return [(a, b, pts4[~drop])] if drop.any() else whole
         out = []
@@ -663,7 +671,11 @@ class WallExtractor:
         drop = np.zeros(len(t), dtype=bool)
         for k, j in short:
             drop |= (idx >= k) & (idx < j) & (res > tol)
-        if len(short) <= max(1, int(length / 3.0)) and np.count_nonzero(drop) <= 0.15 * len(t):
+        # Las puntas (las dos esquinas de la arista) no cuentan como "uniones
+        # repetidas": si no, una pared de 2-3 m entre dos esquinas parecía
+        # dentada y dejaba de ser plana.
+        interior = [(k, j) for k, j in short if k > 0 and j < nbins]
+        if len(interior) <= max(1, int(length / 3.0)) and np.count_nonzero(drop) <= 0.15 * len(t):
             for k, j in short:
                 dirty[k:j] = False
         else:
@@ -785,6 +797,11 @@ class WallExtractor:
             # Sus celdas siguen en el mapa y en la evasión.
             if not (has_flat and polyline_length(vertices) < self.min_flat_length) and len(pts):
                 walls.append(self._irregular_wall(pts, vertices))
+            elif len(pts):
+                # No se dibuja como pared, pero si ninguna pared plana explica
+                # sus celdas (una pilastra, no la mezcla de una esquina), se
+                # rescatan en `_postprocess`.
+                self._junction_pts.append(pts)
             i = j
         return walls
 
@@ -793,10 +810,38 @@ class WallExtractor:
     # ------------------------------------------------------------------
     def _postprocess(self, walls):
         flats = self._merge_collinear([w for w in walls if w.kind == FLAT])
-        others = [w for w in walls if w.kind != FLAT]
-        regrouped = self._regroup(np.vstack([w.points for w in others])) if others else []
+        others = [w.points for w in walls if w.kind != FLAT]
+        junctions = getattr(self, '_junction_pts', [])
+        if junctions:
+            extra = np.vstack(junctions)
+            extra = extra[~self._explained_by(extra[:, :2], flats)]
+            if len(extra):
+                others.append(extra)
+        regrouped = self._regroup(np.vstack(others)) if others else []
         return flats + [w for w in regrouped
                         if not (w.kind == IRREGULAR and w.length < self.min_irregular_length)]
+
+    def _explained_by(self, pts, flats):
+        """Máscara de los puntos que caen sobre alguna pared plana (a menos de
+        su medio espesor más una celda de su recta, dentro del tramo)."""
+        out = np.zeros(len(pts), dtype=bool)
+        for w in flats:
+            a, b = np.asarray(w.vertices[0], dtype=float), np.asarray(w.vertices[-1], dtype=float)
+            seg = b - a
+            length = float(np.linalg.norm(seg))
+            if length < 1e-6:
+                continue
+            u = seg / length
+            rel = pts - a
+            t = rel @ u
+            d = np.abs(rel @ np.array([-u[1], u[0]]))
+            reach = max(w.thickness / 2.0, self.resolution / 2.0) + self.resolution
+            # A lo largo se extiende `junction_width`: las celdas de una
+            # esquina quedan fuera del tramo recortado (`corner_trim`) pero
+            # sobre la recta de la pared.
+            ext = reach + self.junction_width
+            out |= (d <= reach) & (t >= -ext) & (t <= length + ext)
+        return out
 
     def _merge_collinear(self, flats):
         """Une paredes planas casi alineadas separadas por un hueco chico (falta

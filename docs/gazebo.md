@@ -235,8 +235,9 @@ antes de comprar. Modelo `x500_ideal` (`src/uav_sim/gazebo/models/`):
   publica en `/fmu/in/sensor_optical_flow` a 50 Hz. PX4 le agrega su giróscopo
   y su telémetro como con un sensor real. No hace falta piso con textura (E9).
 - `POSICION=flujo` (el default con `ideal`): `SYS_HAS_GPS=0`, `EKF2_GPS_CTRL=0`,
-  `EKF2_EV_CTRL=0`, `SIM_GZ_EN_ODOM=0`, `EKF2_OF_CTRL=1`, `EKF2_RNG_CTRL=1`. Sin
-  GPS tampoco hay brújula simulada: **el rumbo 0 del EKF es hacia donde mira el
+  `EKF2_EV_CTRL=0`, `SIM_GZ_EN_ODOM=0`, `EKF2_OF_CTRL=1`, `EKF2_RNG_CTRL=1` y la
+  brújula apagada (`EKF2_MAG_TYPE=5`, `SYS_HAS_MAG=0`; adentro se perturba con
+  el hierro de la casa): **el rumbo 0 del EKF es hacia donde mira el
   dron al despegar**, igual que en el dron real en un interior. Por eso el dron
   aparece mirando al norte del escenario (`PX4_GZ_MODEL_POSE`); mirando al este
   el plano salía girado 90° y la misión cortaba con 29 % mapeado.

@@ -70,8 +70,10 @@ mision:
 esperado:
   # perímetro (4) + tabique (2) planos; los escombros, una irregular aparte
   # (antes salía todo el muro oeste como una irregular de 18 m).
+  # Según desde dónde se vean, los escombros salen en 1-3 trozos irregulares
+  # (fase C: con las fronteras partidas en tramos de 3 m el recorrido cambia).
   paredes_planas_min: 6
   paredes_irregulares_min: 1
-  paredes_irregulares_max: 2
+  paredes_irregulares_max: 3
   cobertura_min: 0.8
   estado_final: DONE

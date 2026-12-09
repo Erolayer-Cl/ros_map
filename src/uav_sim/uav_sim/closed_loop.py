@@ -23,7 +23,8 @@ import numpy as np
 
 from uav_mission.mission_core import DEFAULTS, MissionCore, State
 from uav_sim.scenario import list_scenarios, load_scenario, mission_overrides
-from uav_sim.world import LidarModel, SimVehicle, World
+from uav_sim.world import LidarModel, RangefinderModel, SimVehicle, World
+from uav_wall_mapping.cloud import classify_range
 from uav_wall_mapping.export import save_map_bundle
 from uav_wall_mapping.geometry import SensorMount
 from uav_wall_mapping.mapper_core import MapperConfig, WallMapper
@@ -73,7 +74,7 @@ def _self_hits_sensor(lidar, points_frd):
 
 def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, overrides=None,
         out_dir=None, collision_radius=None, seed=0, verbose=False, panel=None, realtime=0.0,
-        auto_start=True):
+        auto_start=True, rangefinders=None):
     """Simula la misión. `collision_radius`: distancia (centro del dron a la
     superficie) que cuenta como choque; por defecto `avoid.robot_radius`.
 
@@ -86,7 +87,11 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
     (`panel.pending_commands`, una cola) se ejecutan acá como lo haría
     mission_node. `realtime` > 0 duerme para ir a esa velocidad (1 = tiempo
     real), para mirar el vuelo en el panel. `auto_start=False` espera la orden
-    del panel en vez de arrancar la misión sola."""
+    del panel en vez de arrancar la misión sola.
+
+    `rangefinders`: telémetros de un rayo (`RangefinderModel` o dicts, p. ej.
+    un TF-Luna al frente); por defecto `simulacion.telemetros` del escenario.
+    Entran al mapper como en mapper_node (`range.topics`)."""
     if isinstance(scenario, str):
         scenario = load_scenario(scenario)
     params = mission_params(scenario, mission, overrides)
@@ -109,6 +114,12 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
     mapper_kwargs = dict(sensor_fov_deg=float(lidar.horizontal_fov_deg))
     mapper_kwargs.update(sim.get('mapper', {}) or {})
     mapper = WallMapper(MapperConfig(**mapper_kwargs))
+    if rangefinders is None:
+        rangefinders = sim.get('telemetros') or []
+    rangefinders = [r if isinstance(r, RangefinderModel) else RangefinderModel.from_spec(r)
+                    for r in rangefinders]
+    range_mounts = [SensorMount(position_frd=r.mount_frd, rpy_deg=(0.0, 0.0, r.bearing_deg),
+                                axes='frd') for r in rangefinders]
     dust = sim.get('polvo') or None
     self_hits = (_self_hits_sensor(lidar, sim['auto_impactos'])
                  if sim.get('auto_impactos') else None)
@@ -177,6 +188,18 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
             in_flight.append((captured + float(getattr(lidar, 'cloud_latency', 0.0)),
                               captured, pts_sensor))
         delivered = False
+        for finder, finder_mount in zip(rangefinders, range_mounts):
+            # Cada paso (20 Hz): mientras gira, el haz barre el contorno.
+            distance = finder.read(world, vehicle.position, vehicle.q, rng)
+            reading = classify_range(distance, finder.min_range, finder.max_range)
+            if reading == 'unknown':
+                continue
+            pts = np.array([[distance, 0.0, 0.0]]) if reading == 'hit' else np.zeros((0, 3))
+            mapper.integrate_sensor(pts, finder_mount, vehicle.position, vehicle.q, t,
+                                    source=finder.name, min_points=1, min_cloud_points=0,
+                                    filter_outliers=False, fov_deg=finder.fov_deg,
+                                    no_hit_range=finder.no_hit_range)
+            delivered = True
         while in_flight and in_flight[0][0] <= t + 1e-9:
             _, stamp, pts_sensor = in_flight.popleft()
             pose = poses.lookup(stamp)

@@ -258,7 +258,7 @@ class WallMapper:
     # ------------------------------------------------------------------
     def integrate_sensor(self, points_sensor, mount, position_ned, q, stamp, source='lidar',
                          min_points=None, min_cloud_points=None, downsample=0.0,
-                         filter_outliers=True, fov_deg=None):
+                         filter_outliers=True, fov_deg=None, no_hit_range=None):
         """Camino completo desde el marco del sensor: lo usan `mapper_node` y
         `closed_loop`, así los dos hacen exactamente lo mismo.
 
@@ -299,7 +299,8 @@ class WallMapper:
         heading = yaw_from_quat(q) + mount.heading_offset()
         return self.integrate(world, origin, position_ned, stamp, source=source,
                               sensor_heading=heading, min_points=min_points,
-                              min_cloud_points=min_cloud_points, fov_deg=fov_deg)
+                              min_cloud_points=min_cloud_points, fov_deg=fov_deg,
+                              no_hit_range=no_hit_range)
 
     def _persistent(self, isolated_sensor, mount, position_ned, q, stamp):
         """Máscara de los puntos aislados que ya aparecieron aislados en el
@@ -324,7 +325,7 @@ class WallMapper:
 
     def integrate(self, points_world, sensor_origin, drone_position, stamp,
                   source='lidar', sensor_heading=0.0, min_points=None, min_cloud_points=None,
-                  fov_deg=None):
+                  fov_deg=None, no_hit_range=None):
         """Integra una nube ya transformada al mundo NED.
 
         `sensor_origin`: posición NED del sensor (para el tallado de espacio
@@ -339,8 +340,10 @@ class WallMapper:
         evasión se entera de que no tiene datos y frena (0 para un
         rangefinder, que sin eco no devuelve nada). `fov_deg`: campo horizontal
         de ESTE sensor (por defecto `sensor_fov_deg`): los sectores dentro de
-        él quedan marcados como "vistos" en `stamp`. Devuelve cuántos puntos se
-        usaron.
+        él quedan marcados como "vistos" en `stamp`. `no_hit_range`: m libres
+        donde ESTE sensor no tuvo eco (por defecto `no_hit_free_range`; un
+        telémetro frontal confirma espacio libre que una estéreo no puede).
+        Devuelve cuántos puntos se usaron.
         """
         c = self.cfg
         if not (_finite(drone_position, 3) and _finite(sensor_origin, 3)
@@ -387,8 +390,9 @@ class WallMapper:
         hits_ne = pts[in_band, :2]
         hits_h = heights[in_band]
         fov = math.radians(c.sensor_fov_deg if fov_deg is None else float(fov_deg))
+        no_hit = c.no_hit_free_range if no_hit_range is None else max(0.0, float(no_hit_range))
         ends = free_ray_ends(origin[:2], hits_ne, n_bins=c.free_ray_bins,
-                             no_hit_range=0.0 if starved else c.no_hit_free_range,
+                             no_hit_range=0.0 if starved else no_hit,
                              fov_center=sensor_heading, fov=fov,
                              max_range=c.max_range, neighbor_bins=c.free_ray_neighbors,
                              split=True, hit_heights=hits_h)

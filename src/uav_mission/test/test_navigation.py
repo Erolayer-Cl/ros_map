@@ -318,6 +318,22 @@ class ExplorationTest(unittest.TestCase):
         biggest = max(frontiers, key=lambda f: f.size)
         self.assertAlmostEqual(biggest.target[1], 9.9, delta=0.3)
 
+    def test_ring_frontier_is_split_around_the_drone(self):
+        """Lo visto rodeado por UNA frontera en anillo (cámara de poco
+        alcance): tiene que dar varios objetivos lejos del centro, no uno al
+        lado del dron (el mapeo terminaba como completo con 30 %, QA 9i)."""
+        values = np.full((150, 150), -1, dtype=np.int8)
+        rr, cc = np.mgrid[:150, :150]
+        values[np.hypot(rr - 75, cc - 75) < 30] = 0          # disco libre de 6 m de radio
+        snap = GridSnapshot(values=values, resolution=0.2, origin_n=-15.0, origin_e=-15.0)
+        frontiers = find_frontiers(snap, area=(-15.0, -15.0, 15.0, 15.0), min_size=5)
+        self.assertGreaterEqual(len(frontiers), 6)
+        for f in frontiers:
+            self.assertGreater(math.hypot(*f.target), 4.5, f)
+        self.assertEqual(sum(f.size for f in frontiers),
+                         sum(f.size for f in find_frontiers(snap, area=(-15.0, -15.0, 15.0, 15.0),
+                                                            min_size=5, max_extent=1e9)))
+
     def test_no_frontier_when_area_known(self):
         values = np.zeros((100, 100), dtype=np.int8)
         snap = GridSnapshot(values=values, resolution=0.2, origin_n=0.0, origin_e=0.0)

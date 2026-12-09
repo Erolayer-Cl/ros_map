@@ -120,8 +120,8 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   `POSICION=vision` (odometría de Gazebo como visión externa) es el default.
 
 - SITL `ideal` (`x500_ideal`, `POSICION=flujo`): el flujo óptico lo emula
-  `flow_sensor_sim` (el plugin de PX4 necesita OpenCV). Sin GPS no hay brújula
-  simulada y el rumbo 0 del EKF es el del despegue: el dron aparece mirando al
+  `flow_sensor_sim` (el plugin de PX4 necesita OpenCV). Brújula apagada
+  (`EKF2_MAG_TYPE=5`): el rumbo 0 del EKF es el del despegue: el dron aparece mirando al
   norte del escenario (`PX4_GZ_MODEL_POSE` yaw 90° ENU); mirando al este el
   plano salía girado y la misión cortaba al 29 %. El modelo no lleva la RGB de
   1080p de la OAK-D (con llvmpipe la nube bajaba a 2 Hz). PX4 guarda los
@@ -191,7 +191,17 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
     lo pegado al dron nunca se ve y la exploración volvía a esas "fronteras".
   - Fronteras: libre = conocido y < 50 % (con cámara los bordes se ven una vez y
     quedan en ~40 %). Una frontera elegida 3 veces en el mismo lugar se descarta.
-  - Paso angosto: el A* marca `narrow` sólo si el camino pasa entre obstáculos
+  - Fronteras: una de más de 3 m se parte en trozos (`max_extent`), cada uno con
+  su objetivo. Con una cámara todo lo visto queda rodeado por un anillo cuyo
+  objetivo caía al lado del dron, se descartaba y el mapeo cortaba "completo"
+  con 30 % (QA 9i).
+- Telémetros de un rayo (`range.topics`, o un LaserScan de 1-3 rayos): sin eco
+  = libre hasta `range.no_hit_free_range` (débil); NaN o bajo el mínimo = "no
+  sé", no se integra (`cloud.classify_range`). Así el TF-Luna confirma lo que
+  la estéreo no puede (`no_hit_free_range` 0) y ve paredes lisas (QA 9g/9h).
+- Paredes lisas en escenarios: `lisa: true`; la estéreo simulada
+  (`smooth_dropout`) no les saca puntos, el lidar y el telémetro sí.
+- Paso angosto: el A* marca `narrow` sólo si el camino pasa entre obstáculos
     A AMBOS LADOS a menos de radio + margen del VFH (marcarlo junto a una sola
     pared bajaba los márgenes en la trampa en U). En ese modo el VFH usa margen
     chico y la prueba de corredor, con histéresis de `plan.narrow_hold`.
@@ -231,7 +241,8 @@ Estado:
 - Plan SITL/HITL (docs/plan-sitl-hitl.md): fase A (paredes cortadas en
   esquinas) y B (`./sala.sh sitl` con el dron ideal, flujo óptico, aviso de
   fuente de posición en el panel) hechas. Con flujo: 84-85 % pero paredes
-  irregulares por deriva. Siguen C (estéreo real + TF-Luna al mapper), D (HITL).
+  irregulares por deriva. Fase C en curso (TF-Luna + paredes lisas offline
+  hechos; falta Gazebo `actual`), después D (HITL). QA 65/70.
 - Pendiente: probar en vuelo.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre

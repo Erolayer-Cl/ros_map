@@ -57,7 +57,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 from px4_msgs.msg import ObstacleDistance, VehicleAttitude, VehicleLocalPosition
 from uav_map_msgs.msg import ObstacleSectors, Wall as WallMsg, WallArray
 
-from uav_wall_mapping.cloud import (laserscan_to_xyz, pointcloud2_to_xyz, range_to_xyz,
+from uav_wall_mapping.cloud import (classify_range, laserscan_to_xyz, pointcloud2_to_xyz,
                                     xyz_to_pointcloud2_data)
 from uav_wall_mapping.export import WALL_COLORS, save_map_bundle
 from uav_wall_mapping.guard import GuardedNodeMixin
@@ -230,6 +230,9 @@ class MapperNode(GuardedNodeMixin, Node):
         d('range.topics', [''])
         d('range.bearings_deg', [0.0])
         d('range.mount_xyz', [0.0, 0.0, 0.0])
+        # m libres donde el telémetro no tuvo eco (< 0 = map.no_hit_free_range).
+        # También vale para un LaserScan de 1-3 rayos (el TF-Luna de Gazebo).
+        d('range.no_hit_free_range', -1.0)
 
         d('map.resolution', 0.15)
         d('map.initial_size', 40.0)
@@ -406,7 +409,8 @@ class MapperNode(GuardedNodeMixin, Node):
         return pose[0], pose[1], self._now()
 
     def _integrate(self, source, mount, points_sensor, stamp, min_points=None,
-                   min_cloud_points=None, downsample=0.0, filter_outliers=True, fov_deg=None):
+                   min_cloud_points=None, downsample=0.0, filter_outliers=True, fov_deg=None,
+                   no_hit_range=None):
         found = self._pose_at(stamp)
         if found is None:
             return
@@ -418,7 +422,7 @@ class MapperNode(GuardedNodeMixin, Node):
                                          source=source, min_points=min_points,
                                          min_cloud_points=min_cloud_points,
                                          downsample=downsample, filter_outliers=filter_outliers,
-                                         fov_deg=fov_deg)
+                                         fov_deg=fov_deg, no_hit_range=no_hit_range)
             starved = self.mapper.starved_clouds > before
             self_hits = self.mapper.self_hits - self_hits
         if self_hits > 0:
@@ -450,18 +454,37 @@ class MapperNode(GuardedNodeMixin, Node):
         self._integrate(topic, mount, pts, self._header_time(msg.header, topic),
                         downsample=self.get_parameter('cloud.downsample').value)
 
+    def _range_no_hit(self):
+        value = float(self.get_parameter('range.no_hit_free_range').value)
+        return None if not math.isfinite(value) or value < 0.0 else value
+
     def _on_scan(self, topic, mount, msg):
+        if 0 < len(msg.ranges) <= 3:
+            # Un telémetro publicado como LaserScan (el TF-Luna en Gazebo).
+            reading = classify_range(min(msg.ranges), msg.range_min, msg.range_max)
+            span = abs(float(msg.angle_increment)) * (len(msg.ranges) - 1)
+            self._integrate_range(topic, mount, reading, min(msg.ranges),
+                                  max(2.0, math.degrees(span)), msg.header)
+            return
         pts = laserscan_to_xyz(msg.ranges, msg.angle_min, msg.angle_increment,
                                msg.range_min, msg.range_max)
         self._integrate(topic, mount, pts, self._header_time(msg.header, topic))
 
     def _on_range(self, topic, mount, msg):
-        pts = range_to_xyz(float(msg.range), float(msg.min_range), float(msg.max_range))
+        reading = classify_range(msg.range, msg.min_range, msg.max_range)
+        fov = math.degrees(float(msg.field_of_view)) if msg.field_of_view > 0.0 else 5.0
+        self._integrate_range(topic, mount, reading, msg.range, fov, msg.header)
+
+    def _integrate_range(self, topic, mount, reading, distance, fov_deg, header):
+        if reading == 'unknown':
+            return          # NaN / tapado: "no sé", ni impacto ni libre
+        pts = (np.array([[float(distance), 0.0, 0.0]]) if reading == 'hit'
+               else np.zeros((0, 3)))
         # Un rangefinder da un solo punto: con min_points > 1 nunca contaría (y
         # el filtro de puntos aislados lo tiraría).
-        fov = math.degrees(float(msg.field_of_view)) if msg.field_of_view > 0.0 else 5.0
-        self._integrate(topic, mount, pts, self._header_time(msg.header, topic), min_points=1,
-                        min_cloud_points=0, filter_outliers=False, fov_deg=fov)
+        self._integrate(topic, mount, pts, self._header_time(header, topic), min_points=1,
+                        min_cloud_points=0, filter_outliers=False, fov_deg=fov_deg,
+                        no_hit_range=self._range_no_hit())
 
     # ------------------------------------------------------------------
     # Publicación

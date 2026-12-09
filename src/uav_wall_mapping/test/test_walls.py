@@ -101,6 +101,34 @@ class WallExtractorTest(unittest.TestCase):
         self.assertTrue(long_walls, [(w.kind, w.length) for w in walls])
         self.assertTrue(all(w.kind == FLAT for w in long_walls))
 
+    def test_short_walls_between_two_corners_stay_flat(self):
+        """Una sala angosta (2.6 m): las esquinas de las dos puntas no son
+        "uniones repetidas" (la pared corta salía obstáculo o irregular)."""
+        def rect(w, h):
+            return np.vstack((segment((0, 0), (w, 0)), segment((w, 0), (w, h)),
+                              segment((w, h), (0, h)), segment((0, h), (0, 0))))
+        flats = 0
+        for seed in range(12):
+            rng = np.random.default_rng(seed)
+            pts = rect(2.6, 7.0)
+            pts = pts + rng.normal(0, 0.03, pts.shape)
+            flats += sum(w.kind == FLAT for w in self.ex.extract(*raster(pts, (1.3, 3.5))))
+        # Con la regla vieja salían 33 de 48; ahora 38.
+        self.assertGreaterEqual(flats, 36, 'casi todas las paredes de la sala, planas')
+
+    def test_pilaster_is_kept_in_the_plan(self):
+        """Una pilastra de 0.6 x 0.4 m contra una pared no ensucia la pared,
+        pero tampoco desaparece del plano: queda como obstáculo."""
+        pts = np.vstack((segment((0, 0), (8, 0)), segment((3.7, 0), (3.7, 0.4)),
+                         segment((3.7, 0.4), (4.3, 0.4)), segment((4.3, 0.4), (4.3, 0))))
+        cells, views = raster(pts, (4, 3))
+        walls = self.ex.extract(cells, views)
+        used = np.vstack([w.points[:, :2] for w in walls])
+        pilaster = cells[cells[:, 1] > 0.2]
+        kept = sum(bool(np.any(np.all(np.isclose(used, c), axis=1))) for c in pilaster)
+        self.assertGreaterEqual(kept, len(pilaster) - 2, [(w.kind, w.length) for w in walls])
+        self.assertTrue(any(w.kind == FLAT and w.length > 3.0 for w in walls))
+
     def test_rubble_against_a_smooth_wall_is_split(self):
         """Pared lisa de 14 m con escombros contra los últimos 5 m: un tramo
         plano largo y una pared irregular, no una sola irregular de 14 m."""

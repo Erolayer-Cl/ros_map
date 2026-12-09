@@ -100,9 +100,19 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
 
 
+def _one_of(value, options):
+    """`value in options` sin romperse con listas o dicts (no son hashables)."""
+    return isinstance(value, str) and value in options
+
+
 def problems(cfg):
     """Lista de errores (vacía = se puede volar). Mensajes para el usuario."""
     out = [f'clave desconocida: {k} (¿mal escrita?)' for k in _unknown_keys(cfg, DEFAULTS)]
+    bad = [name for name in DEFAULTS if not isinstance(cfg.get(name), dict)]
+    if bad:
+        # `simulacion:` vacío o con un valor suelto: el resto no se puede revisar.
+        return out + [f'{name}: tiene que ser una sección (claves debajo, con sangría)'
+                      for name in bad]
     s, seg, p = cfg['sala'], cfg['seguridad'], cfg['panel']
     area = s.get('area')
     if not (isinstance(area, list) and len(area) == 4 and all(_number(v) for v in area)):
@@ -129,15 +139,15 @@ def problems(cfg):
             out.append(f'{name}: tiene que ser true o false')
     if not isinstance(p.get('token'), str):
         out.append('panel.token: tiene que ser texto (vacío = se genera solo)')
-    if cfg['simulacion'].get('dron') not in SIM_SENSORS:
+    if not _one_of(cfg['simulacion'].get('dron'), SIM_SENSORS):
         out.append(f"simulacion.dron: {' | '.join(SIM_SENSORS)}")
-    if cfg['simulacion'].get('posicion') not in POSITIONS:
+    if not _one_of(cfg['simulacion'].get('posicion'), POSITIONS):
         out.append(f"simulacion.posicion: {' | '.join(POSITIONS)}")
     elif (cfg['simulacion']['posicion'] == 'flujo'
           and cfg['simulacion'].get('dron') != 'ideal'):
         out.append('simulacion.posicion: flujo sólo con simulacion.dron: ideal '
                    '(es el único que lleva sensor de flujo)')
-    if cfg['dron'].get('sensor') not in DRONE_SENSORS:
+    if not _one_of(cfg['dron'].get('sensor'), DRONE_SENSORS):
         out.append(f"dron.sensor: {' | '.join(DRONE_SENSORS)}")
     if not isinstance(cfg['simulacion'].get('escenario'), str):
         out.append('simulacion.escenario: nombre de src/uav_sim/scenarios (sin .yaml)')

@@ -366,7 +366,7 @@ function render() {
   else if (sens.age !== null && sens.age < 1) badge($("sensor"), "sensor OK", "ok");
   else badge($("sensor"), `sensor viejo ${fmt(sens.age, " s")}`, "bad");
   const pos = S.position;
-  if (pos && S.position_age !== null && S.position_age < 3) badge($("posbadge"), pos.text, pos.level);
+  if (pos && S.position_age !== null && S.position_age < 10) badge($("posbadge"), pos.text, pos.level);
   else if (pos) badge($("posbadge"), "posición: sin datos de PX4", "bad");
   else badge($("posbadge"), i.position ? "posición: " + i.position : "posición —", "");
   // órdenes

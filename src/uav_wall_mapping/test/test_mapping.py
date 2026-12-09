@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from uav_wall_mapping.cloud import (isolated_mask, laserscan_to_xyz,  # noqa: E402
+from uav_wall_mapping.cloud import (classify_range, isolated_mask, laserscan_to_xyz,  # noqa: E402
                                     outside_box, pointcloud2_to_xyz, range_to_xyz,
                                     xyz_to_pointcloud2_data)
 from uav_wall_mapping.export import save_map_bundle  # noqa: E402
@@ -67,6 +67,14 @@ class CloudTest(unittest.TestCase):
     def test_laserscan_skips_max_range(self):
         out = laserscan_to_xyz([1.0, float('inf'), 10.0], 0.0, math.pi / 2, 0.1, 10.0)
         np.testing.assert_allclose(out, [[1.0, 0.0, 0.0]], atol=1e-9)
+
+    def test_classify_range(self):
+        """NaN es "no sé" y tapado no es libre; sin eco sí (evidencia débil)."""
+        self.assertEqual(classify_range(3.0, 0.2, 8.0), 'hit')
+        self.assertEqual(classify_range(float('inf'), 0.2, 8.0), 'free')
+        self.assertEqual(classify_range(8.0, 0.2, 8.0), 'free')
+        for bad in (float('nan'), 0.0, -1.0, 0.1, None, 'x'):
+            self.assertEqual(classify_range(bad, 0.2, 8.0), 'unknown', bad)
 
     def test_range_rejects_garbage(self):
         self.assertEqual(range_to_xyz(-0.1, 0.2, 25.0).shape, (0, 3))
@@ -312,6 +320,29 @@ class SeenSectorsTest(unittest.TestCase):
         self.assertEqual(float(info.seen_age[0]), 0.0)        # adelante: visto
         self.assertTrue(math.isinf(info.seen_age[36]))       # atrás: nunca
         self.assertTrue(math.isinf(info.seen_age[18]))       # 90° al costado: fuera de 87°
+
+    def test_rangefinder_without_echo_carves_its_own_range(self):
+        """Un TF-Luna sin eco confirma libre hasta SU alcance aunque la
+        cámara (no_hit_free_range 0) no suponga nada."""
+        mapper = WallMapper(MapperConfig(sensor_fov_deg=73.0, no_hit_free_range=0.0,
+                                         resolution=0.1))
+        mapper.set_home(0.0)
+        mapper.integrate(np.zeros((0, 3)), (0.0, 0.0, -1.5), (0.0, 0.0, -1.5), stamp=1.0,
+                         source='tfluna', sensor_heading=0.0, min_points=1, min_cloud_points=0,
+                         fov_deg=2.0, no_hit_range=5.0)
+        snap = mapper.snapshot(1.0)
+        for n in (1.0, 3.0, 4.5):
+            value = snap.values[snap.world_to_cell(n, 0.0)]
+            self.assertTrue(0 <= value < 50, (n, value))
+        self.assertLess(snap.values[snap.world_to_cell(6.0, 0.0)], 0)   # más allá: no
+        self.assertLess(snap.values[snap.world_to_cell(0.0, 3.0)], 0)   # al costado: no
+        # La cámara sin puntos (sin eco) no talla nada.
+        mapper2 = WallMapper(MapperConfig(sensor_fov_deg=73.0, no_hit_free_range=0.0))
+        mapper2.set_home(0.0)
+        mapper2.integrate(np.zeros((0, 3)), (0.0, 0.0, -1.5), (0.0, 0.0, -1.5), stamp=1.0,
+                          sensor_heading=0.0)
+        snap2 = mapper2.snapshot(1.0)
+        self.assertFalse(np.any((snap2.values >= 0) & (snap2.values < 50)))
 
     def test_px4_unknown_is_uint16_max(self):
         distances = to_px4_obstacle_distance([1.5, float('inf'), float('inf')], 20.0,

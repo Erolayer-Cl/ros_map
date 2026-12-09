@@ -77,6 +77,24 @@ class DynamicBox:
         return center, np.eye(3), self.size / 2.0
 
 
+def _raycast_boxes(o, d, boxes):
+    """Distancia al primer impacto contra cajas orientadas (inf si no choca)."""
+    best = np.full(d.shape[0], INF)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        for center, rot, half in boxes:
+            ol = rot.T @ (o - center)
+            dl = d @ rot          # = (rot.T @ d.T).T
+            inv = np.where(np.abs(dl) < 1e-12, 1e12, 1.0 / np.where(dl == 0, 1e-12, dl))
+            t1 = (-half - ol) * inv
+            t2 = (half - ol) * inv
+            tmin = np.max(np.minimum(t1, t2), axis=1)
+            tmax = np.min(np.maximum(t1, t2), axis=1)
+            hit = (tmax >= np.maximum(tmin, 0.0)) & (tmax > 0)
+            t = np.where(tmin > 0, tmin, 0.0)
+            best = np.where(hit & (t < best), t, best)
+    return best
+
+
 class World:
 
     def __init__(self, scenario):
@@ -86,6 +104,10 @@ class World:
             rot = box.rotation()
             self.boxes.append((box.center.astype(float), rot, box.size.astype(float) / 2.0))
         self._static_boxes = list(self.boxes)
+        # Paredes/cajas lisas (`lisa: true`): una cámara estéreo no les saca
+        # puntos (no hay textura que correlacionar); el lidar y un telémetro sí.
+        self.smooth_boxes = [(b.center.astype(float), b.rotation(), b.size.astype(float) / 2.0)
+                             for b in scenario.boxes if getattr(b, 'smooth', False)]
         sim = getattr(scenario, 'simulation', None) or {}
         self.dynamic = [DynamicBox(d) for d in sim.get('dinamicos', []) or []]
         self.cylinders = list(scenario.cylinders)
@@ -107,19 +129,8 @@ class World:
         """Distancia al primer impacto de cada rayo (inf si no choca)."""
         o = np.asarray(origin, dtype=float).reshape(3)
         d = np.asarray(directions, dtype=float).reshape(-1, 3)
-        best = np.full(d.shape[0], INF)
+        best = _raycast_boxes(o, d, self.boxes)
         with np.errstate(divide='ignore', invalid='ignore'):
-            for center, rot, half in self.boxes:
-                ol = rot.T @ (o - center)
-                dl = d @ rot          # = (rot.T @ d.T).T
-                inv = np.where(np.abs(dl) < 1e-12, 1e12, 1.0 / np.where(dl == 0, 1e-12, dl))
-                t1 = (-half - ol) * inv
-                t2 = (half - ol) * inv
-                tmin = np.max(np.minimum(t1, t2), axis=1)
-                tmax = np.min(np.maximum(t1, t2), axis=1)
-                hit = (tmax >= np.maximum(tmin, 0.0)) & (tmax > 0)
-                t = np.where(tmin > 0, tmin, 0.0)
-                best = np.where(hit & (t < best), t, best)
             for cyl in self.cylinders:
                 ox, oy = o[0] - cyl.center_ne[0], o[1] - cyl.center_ne[1]
                 a = d[:, 0] ** 2 + d[:, 1] ** 2
@@ -146,6 +157,18 @@ class World:
                 best = np.where(ground & (tg < best), tg, best)
         best[best > max_range] = INF
         return best
+
+    def smooth_hits(self, origin, directions, distances):
+        """Máscara de los rayos cuyo primer impacto (`distances`, de `raycast`)
+        cae en una superficie lisa."""
+        d = np.asarray(directions, dtype=float).reshape(-1, 3)
+        dist = np.asarray(distances, dtype=float).reshape(-1)
+        if not self.smooth_boxes or d.shape[0] == 0:
+            return np.zeros(d.shape[0], dtype=bool)
+        smooth = _raycast_boxes(np.asarray(origin, dtype=float).reshape(3), d, self.smooth_boxes)
+        hit = np.isfinite(dist) & np.isfinite(smooth)
+        hit[hit] = np.abs(smooth[hit] - dist[hit]) < 1e-6
+        return hit
 
     def clearance(self, position):
         """Distancia del punto a la superficie sólida más cercana (piso aparte)."""
@@ -177,6 +200,8 @@ class LidarModel:
     mount_rpy_deg: tuple = (0.0, 0.0, 0.0)    # como Roll/Pitch/Yaw en settings.json
     noise_std: float = 0.01
     cloud_latency: float = 0.0                # s entre la captura y la entrega de la nube
+    smooth_dropout: float = 0.0               # fracción de puntos perdidos en superficies lisas
+                                              # (estéreo pasiva ~0.97; lidar y cámara activa 0)
 
     def mount_rotation(self):
         roll, pitch, yaw = (math.radians(v) for v in self.mount_rpy_deg)
@@ -204,12 +229,63 @@ class LidarModel:
         origin = np.asarray(position_ned, dtype=float) + rot @ np.asarray(self.mount_frd, dtype=float)
         dirs_world = dirs_sensor @ (rot @ self.mount_rotation()).T
         dist = world.raycast(origin, dirs_world, self.max_range)
+        if self.smooth_dropout > 0.0 and hasattr(world, 'smooth_hits'):
+            smooth = world.smooth_hits(origin, dirs_world, dist)
+            if np.any(smooth):
+                draw = (rng.random(dist.shape[0]) if rng is not None
+                        else np.zeros(dist.shape[0]))
+                dist = np.where(smooth & (draw < self.smooth_dropout), INF, dist)
         hit = np.isfinite(dist)
         d = dist[hit]
         if self.noise_std > 0 and rng is not None:
             d = d + rng.normal(0.0, self.noise_std, d.shape)
         pts_frd = dirs_sensor[hit] * d[:, None]
         return pts_frd * np.array([1.0, -1.0, -1.0])
+
+
+@dataclass
+class RangefinderModel:
+    """Telémetro de un rayo (TF-Luna por defecto: 0.2-8 m, 2°, ±2 cm).
+
+    `read()` devuelve la distancia como la publicaría el driver: inf sin eco,
+    o la distancia medida.
+    """
+
+    name: str = 'tfluna'
+    mount_frd: tuple = (0.15, 0.0, -0.02)
+    bearing_deg: float = 0.0          # rumbo del haz respecto del frente del dron
+    min_range: float = 0.2
+    max_range: float = 8.0
+    fov_deg: float = 2.0
+    noise_std: float = 0.02
+    no_hit_range: float = 6.0         # m que el mapper da por libres sin eco
+
+    @classmethod
+    def from_spec(cls, spec):
+        """De un dict de escenario/QA (claves en español o como el dataclass)."""
+        spec = dict(spec or {})
+        alias = {'nombre': 'name', 'montaje': 'mount_frd', 'rumbo': 'bearing_deg',
+                 'min': 'min_range', 'max': 'max_range', 'campo': 'fov_deg',
+                 'ruido': 'noise_std', 'sin_eco_libre': 'no_hit_range'}
+        kwargs = {alias.get(k, k): v for k, v in spec.items()}
+        if 'mount_frd' in kwargs:
+            kwargs['mount_frd'] = tuple(float(v) for v in kwargs['mount_frd'])
+        return cls(**kwargs)
+
+    def direction_frd(self):
+        b = math.radians(self.bearing_deg)
+        return np.array([math.cos(b), math.sin(b), 0.0])
+
+    def read(self, world, position_ned, q, rng=None):
+        rot = rot_from_quat(q)
+        origin = np.asarray(position_ned, dtype=float) + rot @ np.asarray(self.mount_frd, dtype=float)
+        dist = float(world.raycast(origin, (rot @ self.direction_frd()).reshape(1, 3),
+                                   self.max_range)[0])
+        if not math.isfinite(dist):
+            return INF
+        if self.noise_std > 0 and rng is not None:
+            dist += float(rng.normal(0.0, self.noise_std))
+        return dist
 
 
 class SimVehicle:

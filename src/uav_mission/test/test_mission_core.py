@@ -206,11 +206,17 @@ class MissionCoreTest(unittest.TestCase):
         ok, _ = core.start_mapping(0.0)
         self.assertTrue(ok)
         core._map_start = 0.0
-        frontier = core._pick_frontier()
-        self.assertIsNotNone(frontier)
-        core._blacklist = [frontier.target]                # falló
-        self.assertIsNotNone(core._pick_frontier(), 'tiene que reintentarla una vez')
-        core._blacklist = [frontier.target]                # volvió a fallar
+        # La franja de 10 m se parte en trozos de 3 m: fallan todos.
+        failed = []
+        for _ in range(20):
+            frontier = core._pick_frontier()
+            if frontier is None or core._blacklist_retried:
+                break
+            failed.append(frontier.target)
+            core._blacklist = list(failed)
+        self.assertGreater(len(failed), 1, 'una franja de 10 m son varios objetivos')
+        self.assertIsNotNone(frontier, 'tiene que reintentarlas una vez')
+        core._blacklist = list(failed)                     # volvieron a fallar
         self.assertIsNone(core._pick_frontier())
         self.assertGreater(core.unreached, 0)
         core._next_goal(1.0)

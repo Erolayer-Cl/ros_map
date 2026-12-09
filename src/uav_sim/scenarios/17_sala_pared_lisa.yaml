@@ -1,0 +1,50 @@
+# Caso 17 (fase C): una sala chica como las de prueba, 9 x 7 m, con DOS PAREDES
+# LISAS (`lisa: true`: yeso pintado de un color, sin textura). Un lidar o un
+# telémetro las ven igual que las otras; una cámara estéreo pasiva (la
+# IMX219-83) casi no les saca puntos, así que no puede marcar como libre el
+# espacio de enfrente (QA 9g/9h: estéreo sola vs estéreo + TF-Luna).
+# Con el lidar del escenario (`esperado:`) tiene que salir todo.
+nombre: 17_sala_pared_lisa
+descripcion: Sala de 9 x 7 m con paredes norte y oeste lisas, una mesa y una columna.
+objetos:
+  - tipo: pared            # sur (con textura)
+    desde: [-2.0, -3.5]
+    hasta: [-2.0, 3.5]
+    alto: 2.6
+    espesor: 0.2
+  - tipo: pared            # norte, LISA
+    desde: [7.0, -3.5]
+    hasta: [7.0, 3.5]
+    alto: 2.6
+    espesor: 0.2
+    lisa: true
+  - tipo: pared            # oeste, LISA
+    desde: [-2.0, -3.5]
+    hasta: [7.0, -3.5]
+    alto: 2.6
+    espesor: 0.2
+    lisa: true
+  - tipo: pared            # este (con textura)
+    desde: [-2.0, 3.5]
+    hasta: [7.0, 3.5]
+    alto: 2.6
+    espesor: 0.2
+  - tipo: caja
+    nombre: mesa
+    centro: [4.0, 1.8]
+    tamano: [1.2, 0.8, 0.75]
+  - tipo: cilindro
+    nombre: columna
+    centro: [2.5, -1.8]
+    radio: 0.2
+    alto: 2.6
+mision:
+  tipo: mapeo
+  altura: 1.3
+  area: [-2.0, -3.5, 7.0, 3.5]
+  estrategia: frontier
+esperado:
+  paredes_planas_min: 4
+  obstaculos_min: 1
+  cobertura_min: 0.85
+  estado_final: DONE

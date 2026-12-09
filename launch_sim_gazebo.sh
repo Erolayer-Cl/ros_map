@@ -64,7 +64,8 @@ if [ "$SENSOR" = "ideal" ]; then POSICION="${POSICION:-flujo}"; else POSICION="$
 # queda sin odometría ni GPS). En `env` la última asignación gana.
 EKF_DEFAULTS=(PX4_PARAM_SYS_HAS_GPS=1 PX4_PARAM_SIM_GPS_USED=10 PX4_PARAM_SIM_GZ_EN_ODOM=1
               PX4_PARAM_EKF2_GPS_CTRL=7 PX4_PARAM_EKF2_EV_CTRL=0 PX4_PARAM_EKF2_HGT_REF=1
-              PX4_PARAM_EKF2_MAG_TYPE=0 PX4_PARAM_EKF2_OF_CTRL=1 PX4_PARAM_EKF2_RNG_CTRL=1)
+              PX4_PARAM_EKF2_MAG_TYPE=0 PX4_PARAM_SYS_HAS_MAG=1
+              PX4_PARAM_EKF2_OF_CTRL=1 PX4_PARAM_EKF2_RNG_CTRL=1)
 case "$POSICION" in
   vision) EKF_PARAMS=(PX4_PARAM_EKF2_EV_CTRL=15 PX4_PARAM_EKF2_GPS_CTRL=0
                       PX4_PARAM_EKF2_HGT_REF=3 PX4_PARAM_EKF2_MAG_TYPE=5
@@ -73,7 +74,8 @@ case "$POSICION" in
     [ "$SENSOR" = "ideal" ] || { echo "❌ POSICION=flujo necesita SENSOR=ideal"; exit 1; }
     EKF_PARAMS=(PX4_PARAM_SYS_HAS_GPS=0 PX4_PARAM_SIM_GPS_USED=0 PX4_PARAM_EKF2_GPS_CTRL=0
                 PX4_PARAM_EKF2_EV_CTRL=0 PX4_PARAM_SIM_GZ_EN_ODOM=0 PX4_PARAM_EKF2_OF_CTRL=1
-                PX4_PARAM_EKF2_RNG_CTRL=1 PX4_PARAM_EKF2_HGT_REF=0) ;;
+                PX4_PARAM_EKF2_RNG_CTRL=1 PX4_PARAM_EKF2_HGT_REF=0
+                PX4_PARAM_EKF2_MAG_TYPE=5 PX4_PARAM_SYS_HAS_MAG=0) ;;   # sin brújula, explícito
   gps) EKF_PARAMS=() ;;
   *) echo "❌ POSICION=$POSICION: tiene que ser vision, flujo o gps"; exit 1 ;;
 esac
@@ -141,7 +143,8 @@ PIDS+=($!)
 # Sin RC en simulación: que no haga failsafe por eso (como en settings.json de AirSim).
 # El dron aparece mirando al norte del escenario (yaw ENU = 90°): los escenarios
 # y sala.yaml dicen "norte = hacia donde mira el dron al despegar". Sin brújula
-# (flujo óptico, como el dron real en interiores) el EKF toma ese rumbo como 0;
+# (flujo óptico: EKF2_MAG_TYPE=5, como el dron real en interiores, donde la
+# brújula se perturba) el EKF toma ese rumbo como 0;
 # mirando al este (el default de PX4) el plano salía girado 90° y la misión
 # daba por terminada el área con 29 % mapeado.
 (

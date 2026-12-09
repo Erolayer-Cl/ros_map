@@ -15,6 +15,7 @@ Claves:
   sensor_ciego   ventanas en que llega la nube VACÍA (sensor tapado / niebla)
   mapper         kwargs de MapperConfig
   rumbo_sensor   True: pasar sensor_heading = yaw (como mapper_node)
+  telemetros     telémetros de un rayo (kwargs de RangefinderModel), p. ej. TFLUNA
   overrides      parámetros de la misión (DEFAULTS de mission_core)
   esperado       estado_final, waypoints (bool), cobertura_min, fantasmas_max_m2
   chequeos       [{'tipo': 'fantasmas', 'zona': [n0,e0,n1,e1]}, {'tipo': 'cruce', 'n': 10}]
@@ -30,10 +31,14 @@ CAMARA_MAPPER = dict(resolution=0.1, sensor_fov_deg=87.0, no_hit_free_range=3.0,
 # 4 m, ruido ~5 cm a 2-3 m y 30 % de puntos perdidos (zonas sin textura).
 ESTEREO = dict(channels=20, vertical_min_deg=-25.0, vertical_max_deg=25.0,
                horizontal_samples=100, horizontal_fov_deg=73.0, max_range=4.0,
-               mount_frd=(0.12, 0.0, 0.0), noise_std=0.05)
+               mount_frd=(0.12, 0.0, 0.0), noise_std=0.05,
+               smooth_dropout=1.0)       # pared lisa (`lisa: true`): sin puntos
 ESTEREO_MAPPER = dict(resolution=0.1, sensor_fov_deg=73.0, no_hit_free_range=0.0, min_range=0.3,
                       max_range=4.0, sector_range=4.0, sectors_from_map=True)
 ESTEREO_PERCEPCION = {'perdidos': 0.3}
+# TF-Luna al frente (docs/dron-minimo.md): 0.2-8 m, 2°, libre hasta 6 m sin eco.
+TFLUNA = [dict(name='tfluna', mount_frd=(0.15, 0.0, -0.02), max_range=8.0, min_range=0.2,
+               fov_deg=2.0, noise_std=0.02, no_hit_range=6.0)]
 # Montaje de producción de mapper_mid360.yaml: 5 cm adelante, 12 cm arriba,
 # inclinado 20° hacia abajo; min_range 0.4.
 MID360 = dict(mount_frd=(0.05, 0.0, -0.12), mount_rpy_deg=(0.0, -20.0, 0.0))
@@ -282,6 +287,21 @@ CASES = [
          titulo='estéreo IMX219-83 73°/4 m, mapeo 06_habitacion + rumbo',
          escenario='06_habitacion', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
          percepcion=dict(ESTEREO_PERCEPCION), rumbo_sensor=True, esperado={'cobertura_min': 0.85}),
+
+    dict(id='9g_estereo_pared_lisa', grupo='9 cámara',
+         titulo='estéreo IMX219-83 sola en 17_sala_pared_lisa (dos paredes sin textura)',
+         escenario='17_sala_pared_lisa', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), rumbo_sensor=True, esperado={'cobertura_min': 0.85}),
+    dict(id='9h_estereo_tfluna_pared_lisa', grupo='9 cámara',
+         titulo='estéreo IMX219-83 + TF-Luna al frente en 17_sala_pared_lisa',
+         escenario='17_sala_pared_lisa', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), telemetros=list(TFLUNA), rumbo_sensor=True,
+         esperado={'cobertura_min': 0.85}),
+    dict(id='9i_estereo_tfluna_habitacion', grupo='9 cámara',
+         titulo='estéreo IMX219-83 + TF-Luna al frente, mapeo 06_habitacion (9f + telémetro)',
+         escenario='06_habitacion', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), telemetros=list(TFLUNA), rumbo_sensor=True,
+         esperado={'cobertura_min': 0.85}),
 
     # ---------------- 10: combinado "día real" ----------------
     dict(DIA_REAL, id='10a_dia_real_trampaU', grupo='10 combinado',

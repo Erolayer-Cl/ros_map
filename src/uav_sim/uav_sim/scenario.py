@@ -97,6 +97,7 @@ class Box:
     yaw: float              # rad
     tilt: float             # rad, giro sobre el eje local x
     kind: str = 'caja'
+    smooth: bool = False    # `lisa: true`: sin textura, una cámara estéreo no ve puntos
 
     def rotation(self):
         """Local -> NED: primero inclinación (roll local), después yaw."""
@@ -160,7 +161,8 @@ def expand_objects(objects):
             n, e = (float(v) for v in obj['centro'])
             boxes.append(Box(name=name, center=np.array([n, e, -(base + size[2] / 2.0)]),
                              size=np.array(size), yaw=math.radians(float(obj.get('yaw', 0.0))),
-                             tilt=math.radians(float(obj.get('inclinacion', 0.0)))))
+                             tilt=math.radians(float(obj.get('inclinacion', 0.0))),
+                             smooth=bool(obj.get('lisa', False))))
         elif kind == 'cilindro':
             n, e = (float(v) for v in obj['centro'])
             base = float(obj.get('base', 0.0))
@@ -169,9 +171,11 @@ def expand_objects(objects):
                                       radius=float(obj['radio']), bottom_d=-base,
                                       top_d=-(base + height)))
         elif kind == 'pared':
-            boxes.append(_box_from_wall(name, obj['desde'], obj['hasta'], float(obj['alto']),
-                                        float(obj.get('espesor', 0.3)), float(obj.get('base', 0.0)),
-                                        float(obj.get('inclinacion', 0.0))))
+            box = _box_from_wall(name, obj['desde'], obj['hasta'], float(obj['alto']),
+                                 float(obj.get('espesor', 0.3)), float(obj.get('base', 0.0)),
+                                 float(obj.get('inclinacion', 0.0)))
+            box.smooth = bool(obj.get('lisa', False))
+            boxes.append(box)
         elif kind == 'pared_irregular':
             boxes.extend(_irregular_wall(name, obj))
         elif kind == 'pared_dentada':
