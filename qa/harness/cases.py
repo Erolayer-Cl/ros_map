@@ -302,6 +302,16 @@ CASES = [
          escenario='06_habitacion', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
          percepcion=dict(ESTEREO_PERCEPCION), telemetros=list(TFLUNA), rumbo_sensor=True,
          esperado={'cobertura_min': 0.85}),
+    # La casa de Gazebo (15) con la estéreo: salas grandes, paredes a más de 4 m.
+    dict(id='9j_estereo_casa', grupo='9 cámara',
+         titulo='estéreo IMX219-83 sola en 15_casa_cerrada (paredes a más de 4 m)',
+         escenario='15_casa_cerrada', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), rumbo_sensor=True, esperado={'cobertura_min': 0.80}),
+    dict(id='9k_estereo_tfluna_casa', grupo='9 cámara',
+         titulo='estéreo IMX219-83 + TF-Luna en 15_casa_cerrada',
+         escenario='15_casa_cerrada', lidar=dict(ESTEREO), mapper=dict(ESTEREO_MAPPER),
+         percepcion=dict(ESTEREO_PERCEPCION), telemetros=list(TFLUNA), rumbo_sensor=True,
+         esperado={'cobertura_min': 0.80}),
 
     # ---------------- 10: combinado "día real" ----------------
     dict(DIA_REAL, id='10a_dia_real_trampaU', grupo='10 combinado',
