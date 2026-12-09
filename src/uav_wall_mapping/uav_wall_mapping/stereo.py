@@ -60,6 +60,20 @@ def disparity_to_points(disparity, fx, cx, cy, baseline, min_depth=0.3, max_dept
     return np.column_stack((x, y, zz))
 
 
+def _box_mean(img, block):
+    """Promedio en una ventana de `block` x `block` (bordes recortados)."""
+    k = max(1, int(block))
+    h, w = img.shape
+    c = np.cumsum(np.cumsum(np.pad(img, ((1, 0), (1, 0))), axis=0), axis=1)
+    r = k // 2
+    y0 = np.clip(np.arange(h) - r, 0, h)
+    y1 = np.clip(np.arange(h) + r + 1, 0, h)
+    x0 = np.clip(np.arange(w) - r, 0, w)
+    x1 = np.clip(np.arange(w) + r + 1, 0, w)
+    total = c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    return total / ((y1 - y0)[:, None] * (x1 - x0)[None, :])
+
+
 def low_texture(gray, block=7, threshold=4.0):
     """Máscara (H, W) de píxeles sin textura suficiente para la disparidad.
 
@@ -67,23 +81,19 @@ def low_texture(gray, block=7, threshold=4.0):
     (como el textureThreshold de StereoBM, que SGBM no tiene). En el cielo, un
     piso liso o una pared lisa SGBM igual inventa coincidencias sueltas: esos
     píxeles se descartan y quedan como "no sé", nunca como obstáculo ni libre.
+
+    Además se descarta todo píxel con algún vecino (en la misma ventana) sin
+    textura: en el borde entre una pared y el cielo liso SGBM inventaba una
+    franja de disparidad enorme (puntos a 0.5 m del dron, en Gazebo) y el dron
+    no avanzaba nunca.
     """
     g = np.asarray(gray, dtype=np.float32)
     if g.ndim != 2 or g.shape[0] < 2 or g.shape[1] < 2:
         return np.ones(g.shape, dtype=bool)
     grad = np.zeros_like(g)
     grad[:, 1:] = np.abs(np.diff(g, axis=1))
-    k = max(1, int(block))
-    c = np.cumsum(np.cumsum(np.pad(grad, ((1, 0), (1, 0))), axis=0), axis=1)
-    h, w = g.shape
-    r = k // 2
-    y0 = np.clip(np.arange(h) - r, 0, h)
-    y1 = np.clip(np.arange(h) + r + 1, 0, h)
-    x0 = np.clip(np.arange(w) - r, 0, w)
-    x1 = np.clip(np.arange(w) + r + 1, 0, w)
-    total = (c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0])
-    area = (y1 - y0)[:, None] * (x1 - x0)[None, :]
-    return total / area < threshold
+    low = _box_mean(grad, block) < threshold
+    return _box_mean(low.astype(np.float32), block) > 0.0
 
 
 def image_to_gray(data, width, height, encoding, step=None):

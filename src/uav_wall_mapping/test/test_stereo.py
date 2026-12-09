@@ -82,6 +82,7 @@ class TestStereo(unittest.TestCase):
         mask = low_texture(img, 7, 4.0)
         self.assertTrue(mask[:, :30].all())                # liso: "no sé"
         self.assertFalse(mask[:, 50:].any())
+        self.assertTrue(mask[:, :39].all())                # lo liso pegado al borde: tampoco
         self.assertTrue(low_texture(np.zeros((1, 5))).all())
 
     @unittest.skipIf(cv2 is None, 'sin OpenCV')
