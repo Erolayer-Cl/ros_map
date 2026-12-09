@@ -398,7 +398,8 @@ def _main_panel(args):
             return False, 'la simulación no respondió'
         return box['r']
 
-    server = DashboardServer(state, handler, port=args.panel).start()
+    # Simulación en la PC: sólo localhost, HTTP y sin token (nada que proteger).
+    server = DashboardServer(state, handler, host='127.0.0.1', port=args.panel).start()
     print(f'Panel en {server.url}  (Ctrl-C para salir)')
     try:
         while True:

@@ -2,7 +2,7 @@
 """Nodo del panel de control HTTP: adaptador ROS de `dashboard_core`.
 
 Escucha lo que publican mapper_node y mission_node y lo sirve como página web
-(`http://<ip-de-la-jetson-o-PC>:8080/`): el plano 2D con las paredes
+(`https://<ip-de-la-jetson-o-PC>:8443/`): el plano 2D con las paredes
 clasificadas, el recorrido, el camino A*, los sectores de obstáculos, el
 estado de la misión, y botones que llaman a los servicios de siempre
 (`/mission/map`, `/mission/pause`, `/map/save`...). No publica nada en
@@ -12,10 +12,12 @@ Entradas: `/map` (OccupancyGrid ENU), `/walls` (WallArray NED),
 `/mission/status`, `/mission/path` (Path ENU), `/obstacles/sectors`,
 `/fmu/out/vehicle_local_position_v1` y `/fmu/out/vehicle_attitude` (pose).
 
-Parámetros: `host` (0.0.0.0), `port` (8080), `token` ('' = sin token),
+Parámetros: `host` (0.0.0.0), `port` (8443), `https` (true: certificado
+autofirmado que se crea solo, ver `certs.py`), `cert_dir`, `token` ('' = se
+inventa uno y se muestra en el log si se escucha desde la red con órdenes),
 `allow_commands` (true), `service_timeout` (s), `info.*` (texto del encabezado).
 
-    ros2 run uav_dashboard dashboard_node --ros-args -p port:=8080
+    ros2 run uav_dashboard dashboard_node --ros-args -p port:=8443
 """
 
 import math
@@ -33,6 +35,7 @@ from std_srvs.srv import Trigger
 from px4_msgs.msg import VehicleAttitude, VehicleLocalPosition
 from uav_map_msgs.msg import MissionStatus, ObstacleSectors, WallArray
 
+from uav_dashboard.certs import DEFAULT_DIR as DEFAULT_CERT_DIR, ensure_certificate
 from uav_dashboard.dashboard_core import COMMANDS, DashboardServer, DashboardState
 from uav_wall_mapping.guard import GuardedNodeMixin
 
@@ -62,7 +65,9 @@ class DashboardNode(GuardedNodeMixin, Node):
         super().__init__('dashboard_node')
         d = self.declare_parameter
         d('host', '0.0.0.0')
-        d('port', 8080)
+        d('port', 8443)
+        d('https', True)
+        d('cert_dir', '')            # '' = ~/.ros_map/panel_cert
         d('token', '')
         d('allow_commands', True)
         d('service_timeout', 5.0)
@@ -101,12 +106,25 @@ class DashboardNode(GuardedNodeMixin, Node):
         self._cmd_clients = {name: self.create_client(Trigger, service, callback_group=clients)
                          for name, (_, service) in COMMANDS.items()}
 
+        cert = None
+        if p('https'):
+            cert = ensure_certificate(p('cert_dir') or DEFAULT_CERT_DIR,
+                                      log=lambda m: self.get_logger().info(m))
+            if cert is None:
+                self.get_logger().warn('sin certificado: el panel queda en HTTP (sin cifrar)')
         self.server = DashboardServer(self.state, self._command, host=p('host'), port=int(p('port')),
-                                      token=p('token'), allow_commands=p('allow_commands')).start()
+                                      token=p('token'), allow_commands=p('allow_commands'),
+                                      certfile=cert[0] if cert else None,
+                                      keyfile=cert[1] if cert else None).start()
         self.get_logger().info(
             f'panel en {self.server.url} (escuchando en {p("host")}:{p("port")}; '
-            f'órdenes {"habilitadas" if self.server.allow_commands else "deshabilitadas"}'
-            f'{", con token" if p("token") else ""})')
+            f'órdenes {"habilitadas" if self.server.allow_commands else "deshabilitadas"})')
+        if self.server.token_generated:
+            self.get_logger().warn(f'TOKEN DEL PANEL: {self.server.token}  (la página lo pide '
+                                   'la primera vez; fijarlo con el parámetro token)')
+        if cert:
+            self.get_logger().info('certificado autofirmado: el navegador avisa la primera vez; '
+                                   '"Avanzado" -> "Continuar" (el cifrado es real)')
 
     # ---------------- suscripciones ----------------
     def _on_map(self, msg):

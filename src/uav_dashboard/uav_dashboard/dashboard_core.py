@@ -25,6 +25,9 @@ usar `token` o `host: 127.0.0.1` + túnel SSH.
 import json
 import math
 import os
+import secrets
+import ssl
+import sys
 import threading
 import time
 from http import HTTPStatus
@@ -65,16 +68,37 @@ def _num(value, digits=3):
     return round(value, digits)
 
 
-def occupancy_rgb(values):
+AREA_MARGIN = 0.6   # m alrededor del área de mapeo que se siguen dibujando (las paredes del borde)
+
+
+def area_mask(shape, resolution, origin_n, origin_e, area, margin=AREA_MARGIN):
+    """Celdas dentro de `area` [n0, e0, n1, e1] (+ margen); None = sin recorte."""
+    if not area or len(area) != 4:
+        return None
+    n0, e0, n1, e1 = (float(v) for v in area)
+    n0, n1 = sorted((n0, n1))
+    e0, e1 = sorted((e0, e1))
+    rows = origin_n + (np.arange(shape[0]) + 0.5) * resolution
+    cols = origin_e + (np.arange(shape[1]) + 0.5) * resolution
+    inside_r = (rows >= n0 - margin) & (rows <= n1 + margin)
+    inside_c = (cols >= e0 - margin) & (cols <= e1 + margin)
+    return inside_r[:, None] & inside_c[None, :]
+
+
+def occupancy_rgb(values, mask=None):
     """Valores de OccupancyGrid (-1, 0..100) -> RGB con la fila 0 = norte máximo.
 
     Desconocido gris medio, libre casi blanco, ocupado de gris a negro según la
-    probabilidad (así se ve también lo "dudoso").
+    probabilidad (así se ve también lo "dudoso"). Con `mask`, lo de afuera se
+    dibuja como desconocido: los haces que pasan por encima de una pared
+    "ven" espacio fuera de la sala y ensuciaban el plano.
     """
     values = np.asarray(values)
     out = np.empty(values.shape + (3,), dtype=np.uint8)
     out[...] = (120, 124, 130)
     known = values >= 0
+    if mask is not None:
+        known &= mask
     prob = np.clip(values.astype(np.float32), 0.0, 100.0) / 100.0
     shade = (236.0 - prob * 226.0).astype(np.uint8)
     for channel, tint in enumerate((0, 2, 6)):
@@ -251,12 +275,18 @@ class DashboardState:
             version = self._map_version
             if self._png_cache[0] == version:
                 return version, self._png_cache[1]
-            values = self._map['values']
-        data = png_bytes(occupancy_rgb(values), compression=3)
+            m = self._map
+            values = m['values']
+            mask = area_mask(values.shape, m['resolution'], m['origin_n'], m['origin_e'],
+                             self._info.get('area'))
+        data = png_bytes(occupancy_rgb(values, mask), compression=3)
         with self._lock:
             if self._map_version == version:
                 self._png_cache = (version, data)
         return version, data
+
+
+LOOPBACK = ('127.0.0.1', 'localhost', '::1')
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -362,22 +392,46 @@ class DashboardServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, state, command_handler=None, host='0.0.0.0', port=8080, token='',
-                 allow_commands=True, access_log=None):
+                 allow_commands=True, access_log=None, certfile=None, keyfile=None):
         self.state = state
         self.command_handler = command_handler
         self.token = token or ''
         self.allow_commands = bool(allow_commands) and command_handler is not None
+        # Desde la red, con órdenes y sin token, cualquiera en el WiFi podía
+        # aterrizar el dron: se inventa un token y se muestra al arrancar.
+        self.token_generated = False
+        if self.allow_commands and not self.token and host not in LOOPBACK:
+            self.token = secrets.token_urlsafe(6)
+            self.token_generated = True
         self.access_log = access_log
         self._index_cache = None
         self._thread = None
         super().__init__((host, int(port)), _Handler)
+        self.tls = bool(certfile)
+        if self.tls:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(certfile, keyfile)
+            # El saludo TLS se hace en el hilo de cada conexión, no en accept():
+            # un cliente lento no traba al resto.
+            self.socket = ctx.wrap_socket(self.socket, server_side=True,
+                                          do_handshake_on_connect=False)
 
     @property
     def url(self):
         host, port = self.server_address[:2]
         if host in ('0.0.0.0', ''):
             host = '127.0.0.1'
-        return f'http://{host}:{port}/'
+        return f'{"https" if self.tls else "http"}://{host}:{port}/'
+
+    def handle_error(self, request, client_address):
+        # Un navegador que rechaza el certificado autofirmado (antes de que el
+        # usuario lo acepte) o alguien que entra con http:// a un puerto https
+        # cortan el saludo TLS: es normal, no es un error del panel.
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ssl.SSLError, ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
     def index_html(self):
         if self._index_cache is None:

@@ -192,6 +192,40 @@ class MissionCoreTest(unittest.TestCase):
             vehicle.tick(t)
         self.assertLessEqual(core._carrot[0], core.home[0] + 2.0 + 1e-6)
 
+    def test_unreachable_frontiers_end_as_incomplete(self):
+        """Si las zonas que faltan fallaron, el mapeo NO se da por completo."""
+        from uav_wall_mapping.occupancy import GridSnapshot
+        core = make_core(**{'map_mission.area': [-5.0, -5.0, 5.0, 5.0]})
+        vehicle = FakeVehicle(core)
+        vehicle.tick(0.0)
+        values = np.zeros((100, 100), dtype=np.int8)      # 10 x 10 m libre...
+        values[:, 70:] = -1                                # ...con una franja desconocida al este
+        core.update_map(GridSnapshot(values, 0.1, -5.0, -5.0))
+        core.position = np.array([0.0, 0.0, -1.5])
+        core.home = np.array([0.0, 0.0, 0.0])
+        ok, _ = core.start_mapping(0.0)
+        self.assertTrue(ok)
+        core._map_start = 0.0
+        frontier = core._pick_frontier()
+        self.assertIsNotNone(frontier)
+        core._blacklist = [frontier.target]                # falló
+        self.assertIsNotNone(core._pick_frontier(), 'tiene que reintentarla una vez')
+        core._blacklist = [frontier.target]                # volvió a fallar
+        self.assertIsNone(core._pick_frontier())
+        self.assertGreater(core.unreached, 0)
+        core._next_goal(1.0)
+        self.assertTrue(core.mapping_result.startswith('INCOMPLETO'), core.mapping_result)
+        # Sin nada desconocido: completo.
+        core2 = make_core(**{'map_mission.area': [-5.0, -5.0, 5.0, 5.0]})
+        FakeVehicle(core2).tick(0.0)
+        core2.update_map(GridSnapshot(np.zeros((100, 100), dtype=np.int8), 0.1, -5.0, -5.0))
+        core2.position = np.array([0.0, 0.0, -1.5])
+        core2.home = np.array([0.0, 0.0, 0.0])
+        core2.start_mapping(0.0)
+        core2._map_start = 0.0
+        core2._next_goal(1.0)
+        self.assertTrue(core2.mapping_result.startswith('completo'), core2.mapping_result)
+
     def test_bad_area_is_rejected(self):
         core = make_core(**{'map_mission.area': [0.0, 0.0, 0.0, 5.0]})
         core.update_vehicle((0, 0, 0), (0, 0, 0), 0.0)

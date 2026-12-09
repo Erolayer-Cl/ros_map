@@ -356,6 +356,9 @@ class MissionCore:
         self._blacklist = []
         self._chosen_frontiers = []
         self._goal_failures = 0
+        self._blacklist_retried = False
+        self.unreached = 0              # zonas sin mapear que no se pudieron alcanzar
+        self.mapping_result = ''        # '' | 'completo' | 'incompleto (...)'
         self.goals_reached = 0
         self.coverage = 0.0
         self.frontiers_open = 0
@@ -632,6 +635,9 @@ class MissionCore:
         self._blacklist = []
         self._chosen_frontiers = []
         self._goal_failures = 0
+        self._blacklist_retried = False
+        self.unreached = 0              # zonas sin mapear que no se pudieron alcanzar
+        self.mapping_result = ''        # '' | 'completo' | 'incompleto (...)'
         self.goals_reached = 0
         self._land_requested = False
         self._paused_from = None
@@ -765,7 +771,8 @@ class MissionCore:
             return
         self.stream_offboard = False
         if not self.armed and self.state == State.LAND:
-            self._enter(State.DONE, 'misión completada, dron desarmado')
+            self._enter(State.DONE, 'misión completada, dron desarmado' + (
+                f' — mapeo {self.mapping_result}' if self.mapping_result else ''))
 
     def _step_flight(self, now):
         if self.state == State.ARMING:
@@ -1008,8 +1015,13 @@ class MissionCore:
                 return
             frontier = self._pick_frontier()
             if frontier is None:
-                why = ('sin fronteras abiertas: el área quedó mapeada' if self.snapshot is not None
-                       else 'no llega el mapa (/map): ¿está corriendo mapper_node?')
+                if self.snapshot is None:
+                    why = 'no llega el mapa (/map): ¿está corriendo mapper_node?'
+                elif self.unreached:
+                    why = (f'INCOMPLETO: {self.unreached} zona(s) sin mapear a las que no se '
+                           f'pudo llegar ({self.coverage:.0%} del área)')
+                else:
+                    why = f'completo: no quedan zonas sin mapear ({self.coverage:.0%} del área)'
                 self._finish_mapping(now, why)
                 return
             self._set_goal(frontier.target[0], frontier.target[1], self._mission_altitude(),
@@ -1033,6 +1045,21 @@ class MissionCore:
         self.frontiers_open = len(frontiers)
         self.coverage = coverage(self.snapshot, self._map_area)
         choice = select_frontier(frontiers, self.position[:2], self.heading, self._blacklist)
+        # Las que quedan pero ya fallaron (lista negra): "no hay a dónde ir" no
+        # es lo mismo que "está todo mapeado" (antes terminaba diciendo
+        # "el área quedó mapeada" con 65 % en el caso 16).
+        self.unreached = sum(
+            1 for f in frontiers
+            if any(math.hypot(f.target[0] - b[0], f.target[1] - b[1]) < 1.5
+                   for b in self._blacklist))
+        if choice is None and self.unreached and not self._blacklist_retried:
+            # Una segunda oportunidad: desde donde está ahora el dron y con el
+            # mapa más completo, un objetivo que falló antes puede ser alcanzable.
+            self._blacklist_retried = True
+            self.log('info', f'reintentando {self.unreached} zona(s) que no se pudieron alcanzar')
+            self._blacklist = []
+            self._chosen_frontiers = []
+            choice = select_frontier(frontiers, self.position[:2], self.heading, self._blacklist)
         if choice is not None:
             # Defensa contra ciclos: una frontera elegida una y otra vez en el
             # mismo lugar (porque se "cierra" y se "reabre" con cada pasada) se
@@ -1068,6 +1095,8 @@ class MissionCore:
         return bool(np.any(window < 0))
 
     def _finish_mapping(self, now, reason):
+        self.mapping_result = reason if reason.startswith(('completo', 'INCOMPLETO')) \
+            else f'INCOMPLETO: {reason}'
         self.log('info', f'mapeo terminado: {reason}')
         if self.p('map_mission.save_on_finish'):
             self._commands.append('map_save')
@@ -1489,6 +1518,8 @@ class MissionCore:
             'plan_status': self._plan_reason,
             'coverage': self.coverage,
             'frontiers': self.frontiers_open,
+            'unreached': self.unreached,
+            'mapping_result': self.mapping_result,
             'goals_reached': self.goals_reached,
             'walls_flat': self.walls_summary[0],
             'walls_irregular': self.walls_summary[1],

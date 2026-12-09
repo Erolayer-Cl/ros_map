@@ -1,5 +1,6 @@
 """Panel HTTP sin ROS: estado, PNG del mapa, órdenes y sus protecciones."""
 import json
+import shutil
 import math
 import os
 import sys
@@ -104,6 +105,15 @@ class DashboardTest(unittest.TestCase):
         self.assertGreater(int(rgb[2, 0, 0]), 200)    # abajo: libre
         self.assertEqual(tuple(occupancy_rgb(np.full((1, 1), -1, np.int8))[0, 0]), (120, 124, 130))
 
+    def test_fuera_del_area_no_se_dibuja(self):
+        from uav_dashboard.dashboard_core import area_mask
+        values = np.zeros((40, 40), dtype=np.int8)        # todo libre, 4 x 4 m con origen en (-2, -2)
+        mask = area_mask(values.shape, 0.1, -2.0, -2.0, [-1.0, -1.0, 1.0, 1.0], margin=0.0)
+        rgb = occupancy_rgb(values, mask)
+        self.assertEqual(tuple(rgb[20, 20]), tuple(occupancy_rgb(values)[20, 20]))   # adentro: igual
+        self.assertEqual(tuple(rgb[0, 0]), (120, 124, 130))                             # afuera: desconocido
+        self.assertIsNone(area_mask(values.shape, 0.1, 0, 0, None))
+
     def test_ordenes(self):
         code, _, body = _request(self.base + '/api/cmd/pause', 'POST')
         self.assertEqual(code, 403)                       # sin X-Panel
@@ -140,6 +150,45 @@ class DashboardTest(unittest.TestCase):
             self.assertEqual(code, 403)
         finally:
             server.stop()
+
+    def test_desde_la_red_sin_token_se_inventa_uno(self):
+        server = DashboardServer(self.state, lambda n: (True, ''), host='0.0.0.0', port=0)
+        try:
+            self.assertTrue(server.token_generated)
+            self.assertGreaterEqual(len(server.token), 6)
+        finally:
+            server.server_close()
+        server = DashboardServer(self.state, None, host='0.0.0.0', port=0)   # sólo mirar
+        try:
+            self.assertFalse(server.token_generated)
+        finally:
+            server.server_close()
+
+    @unittest.skipUnless(shutil.which('openssl'), 'sin openssl')
+    def test_https_autofirmado(self):
+        import ssl
+        import tempfile
+        from uav_dashboard.certs import ensure_certificate
+        with tempfile.TemporaryDirectory() as tmp:
+            cert, key = ensure_certificate(tmp, log=lambda m: None)
+            self.assertEqual(ensure_certificate(tmp, log=lambda m: None), (cert, key))  # no lo rehace
+            server = DashboardServer(self.state, lambda n: (True, ''), host='127.0.0.1', port=0,
+                                     certfile=cert, keyfile=key).start()
+            try:
+                self.assertTrue(server.url.startswith('https://'))
+                ctx = ssl.create_default_context(cafile=cert)    # confiar en el autofirmado
+                with urllib.request.urlopen(server.url + 'healthz', timeout=5, context=ctx) as resp:
+                    self.assertEqual(resp.status, 200)
+                # Entrar con http:// a un puerto https no rompe el servidor.
+                try:
+                    code = _request(server.url.replace('https', 'http') + 'healthz')[0]
+                except (OSError, ValueError):
+                    code = None
+                self.assertNotEqual(code, 200)
+                with urllib.request.urlopen(server.url + 'healthz', timeout=5, context=ctx) as resp:
+                    self.assertEqual(resp.status, 200)
+            finally:
+                server.stop()
 
     def test_entradas_basura_no_rompen(self):
         with self.assertRaises(ValueError):

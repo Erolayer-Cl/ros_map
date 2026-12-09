@@ -1,13 +1,16 @@
-# Panel de control HTTP (uav_dashboard/dashboard_node).
+# Panel de control web (uav_dashboard/dashboard_node), por HTTPS.
 #
-# Abrir http://<ip>:8080/ desde cualquier navegador de la misma red. El panel
-# puede ordenar despegar, volver o aterrizar: en una red que no es de
-# confianza poner un token (la página lo pide la primera vez) o escuchar sólo
-# en 127.0.0.1 y entrar con un túnel SSH (ssh -L 8080:localhost:8080 jetson).
+# Abrir https://<ip>:8443/ desde cualquier navegador de la misma red. El
+# certificado es autofirmado (se crea solo en ~/.ros_map/panel_cert): el
+# navegador avisa la primera vez, se acepta y el cifrado es real.
+# El panel puede ordenar despegar, volver o aterrizar: si no se pone un token,
+# se inventa uno al arrancar y se muestra en el log (la página lo pide una vez).
 /**:
   ros__parameters:
     host: 0.0.0.0
-    port: 8080
-    token: ''               # '' = sin token
+    port: 8443
+    https: true             # false = HTTP sin cifrar
+    cert_dir: ''            # '' = ~/.ros_map/panel_cert
+    token: ''               # '' = se inventa uno al arrancar (ver el log)
     allow_commands: true    # false = sólo mirar
     service_timeout: 5.0    # s esperando la respuesta de /mission/* o /map/*
