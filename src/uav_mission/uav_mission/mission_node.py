@@ -22,6 +22,7 @@ setpoints (PX4 sale de OFFBOARD si pasa más de COM_OF_LOSS_T sin recibirlos).
 """
 
 import math
+import signal
 import threading
 
 import numpy as np
@@ -451,6 +452,9 @@ def main(args=None):
     except BaseException as exc:
         # Se atrapa todo a propósito: si el nodo muere por lo que sea, el dron
         # sigue armado en el aire y hay que bajarlo (lección del repo de referencia).
+        # Ctrl-C llega dos veces (terminal + ros2 launch que lo reenvía): el
+        # segundo no puede cortar el envío del LAND ni el cierre.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         node.land_on_shutdown()
         if not isinstance(exc, (KeyboardInterrupt, rclpy.executors.ExternalShutdownException)):
             raise

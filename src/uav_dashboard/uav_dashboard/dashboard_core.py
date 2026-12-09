@@ -41,9 +41,9 @@ from uav_wall_mapping.export import png_bytes
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 
 # Órdenes que entiende el panel: nombre -> (etiqueta, servicio ROS que llama el nodo).
+# Sólo "mapear sala": la misión por waypoints queda interna (pruebas y QA).
 COMMANDS = {
-    'map': ('Mapear área', '/mission/map'),
-    'start': ('Waypoints', '/mission/start'),
+    'map': ('Mapear sala', '/mission/map'),
     'pause': ('Pausar', '/mission/pause'),
     'resume': ('Seguir', '/mission/resume'),
     'cancel': ('Volver a casa', '/mission/cancel'),

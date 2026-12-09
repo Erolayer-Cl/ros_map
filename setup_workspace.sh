@@ -55,5 +55,5 @@ Listo. Próximos pasos (detalle en README.md):
   2. Agent: cd $DEPS_DIR/micro/Micro-XRCE-DDS-Agent && mkdir -p build && cd build && cmake .. && make && sudo make install && sudo ldconfig
   3. ROS:   cd $SCRIPT_DIR && source /opt/ros/humble/setup.bash && colcon build && source install/setup.bash
   4. Probar sin nada más:  ./run_tests.sh   y   ./launch_fake_sim.sh 06_habitacion
-  5. Unreal: ver docs/casos-de-prueba-unreal.md
+  5. Unreal: ver extras/unreal/README.md
 EOT

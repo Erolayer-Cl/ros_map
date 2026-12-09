@@ -1,7 +1,7 @@
 """mapper + misión contra Unreal (Cosys-AirSim), con los parámetros del escenario.
 
 PX4 SITL, el agente uXRCE-DDS y airsim_node se levantan aparte
-(scripts/launch_sim_unreal.sh lo hace todo en tmux). Esto sólo agrega lo propio:
+(extras/unreal/launch_sim_unreal.sh lo hace todo en tmux). Esto sólo agrega lo propio:
 
     ros2 launch uav_sim unreal.launch.py escenario:=06_habitacion
     ros2 run uav_sim spawn_scenario --escenario 06_habitacion     # crear las paredes

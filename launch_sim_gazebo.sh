@@ -1,6 +1,8 @@
 #!/bin/bash
 # Simulación con Gazebo Harmonic + PX4 v1.17 SITL + este stack + panel HTTP.
 #
+# Normalmente se usa `./sala.sh gazebo`, que lee config/sala.yaml y llama a esto.
+#
 #   ./launch_sim_gazebo.sh                         # casa cerrada, dron con lidar 3D
 #   SENSOR=depth ./launch_sim_gazebo.sh            # x500_depth: cámara de profundidad al frente
 #   ESCENARIO=06_habitacion ./launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
@@ -8,7 +10,7 @@
 #   AUTO=1 ./launch_sim_gazebo.sh                  # la misión de mapeo arranca sola
 #   POSICION=gps ./launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión)
 #
-# Después: abrir http://localhost:8080/ y apretar "Mapear área" (o
+# Después: abrir https://localhost:8443/ y apretar "Mapear sala" (o
 # `ros2 service call /mission/map std_srvs/srv/Trigger`). Ctrl-C para todo.
 #
 # Qué levanta (logs en $LOG_DIR):
@@ -20,15 +22,17 @@
 #      misión y panel
 #
 # Variables: PX4_DIR (por defecto <UAV_lab>/dependencias/PX4-Autopilot, ver
-# setup_workspace.sh), AGENT (MicroXRCEAgent), PANEL_PORT (8080), LOG_DIR,
-# ROS_SETUP, INSTALL_DIR (install/ de este workspace).
+# setup_workspace.sh), AGENT (MicroXRCEAgent), PANEL_PORT (8443), LOG_DIR,
+# ROS_SETUP, INSTALL_DIR (install/ de este workspace), SALA (config/sala.yaml:
+# altura, velocidad, tamaño del dron y panel; el área es la del escenario).
 set -eo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 UAV_LAB_DIR=$(cd "$SCRIPT_DIR/../.." && pwd)
 ESCENARIO="${ESCENARIO:-15_casa_cerrada}"
 SENSOR="${SENSOR:-lidar}"
-PANEL_PORT="${PANEL_PORT:-8080}"
+PANEL_PORT="${PANEL_PORT:-8443}"
+SALA="${SALA:-}"
 PX4_DIR="${PX4_DIR:-$UAV_LAB_DIR/dependencias/PX4-Autopilot}"
 AGENT="${AGENT:-MicroXRCEAgent}"
 LOG_DIR="${LOG_DIR:-/tmp/ros_map_gazebo}"
@@ -37,8 +41,8 @@ INSTALL_DIR="${INSTALL_DIR:-$SCRIPT_DIR/install}"
 
 case "$SENSOR" in
   lidar) MODEL=x500_lidar3d; AIRFRAME=4001 ;;   # 4001 = gz_x500 (mismo dron, otro modelo)
-  depth) MODEL=x500_depth_vio; AIRFRAME=4002 ;; # 4002 = gz_x500_depth (+ odometría)
-  *) echo "❌ SENSOR=$SENSOR: tiene que ser lidar o depth"; exit 1 ;;
+  depth|camara) MODEL=x500_depth_vio; AIRFRAME=4002 ;; # 4002 = gz_x500_depth (+ odometría)
+  *) echo "❌ SENSOR=$SENSOR: tiene que ser lidar o camara"; exit 1 ;;
 esac
 
 # Fuente de posición del EKF de PX4.
@@ -141,9 +145,9 @@ ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1 \
 
 # --- 5. stack ROS + panel ---
 AUTO_ARG=false; [ "${AUTO:-0}" = "1" ] && AUTO_ARG=true
-echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en http://localhost:$PANEL_PORT/"
+echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en https://localhost:$PANEL_PORT/"
 ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
-  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" 2>&1 | tee "$LOG_DIR/ros.log" &
+  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" sala:="$SALA" 2>&1 | tee "$LOG_DIR/ros.log" &
 PIDS+=($!)
 echo "📋 Logs en $LOG_DIR (gazebo.log, px4.log, agent.log, ros.log). Ctrl-C para cerrar todo."
 wait

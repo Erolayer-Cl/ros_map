@@ -1,0 +1,214 @@
+"""config/sala.yaml: lo único que hay que tocar para mapear una sala.
+
+Lee el archivo corto del usuario, lo completa con los valores por defecto, lo
+valida y lo traduce a los parámetros de mapper_node, mission_node y
+dashboard_node. Python puro (sin rclpy): lo usan los launch, `./sala.sh` y las
+pruebas.
+
+    python3 -m uav_mission.sala config/sala.yaml --revisar
+    python3 -m uav_mission.sala config/sala.yaml --valor simulacion.escenario
+"""
+import argparse
+import copy
+import os
+import sys
+
+import yaml
+
+DEFAULTS = {
+    'sala': {
+        'area': [-1.0, -5.0, 9.0, 5.0],   # norte_min, este_min, norte_max, este_max (m, desde el despegue)
+        'altura': 1.5,
+        'velocidad': 0.8,
+        'duracion_max': 600.0,
+        'volver_al_inicio': True,
+    },
+    'seguridad': {
+        'radio_dron': 0.45,
+        'margen': 0.35,
+    },
+    'panel': {
+        'puerto': 8443,
+        'https': True,
+        'token': '',
+    },
+    'simulacion': {
+        'escenario': '15_casa_cerrada',
+        'sensor': 'lidar',
+        'posicion': 'vision',
+        'ventana': True,
+        'arranque_automatico': True,
+    },
+    'dron': {
+        'sensor': 'estereo',
+        'puerto_px4': '/dev/ttyTHS1',
+        'baudios': 921600,
+    },
+}
+
+# Perfil del mapper por sensor. Gazebo: el modelo de PX4 que lo lleva.
+SIM_SENSORS = {
+    'lidar': ('mapper_gazebo_lidar.yaml', 'lidar 3D (x500_lidar3d)'),
+    'camara': ('mapper_gazebo_depth.yaml', 'cámara de profundidad (x500_depth_vio)'),
+}
+DRONE_SENSORS = {
+    'estereo': ('mapper_imx219_stereo.yaml', 'estéreo Waveshare IMX219-83'),
+    'realsense': ('mapper_realsense.yaml', 'cámara de profundidad activa (RealSense/OAK-D/Orbbec)'),
+    'mid360': ('mapper_mid360.yaml', 'lidar Livox Mid-360'),
+}
+POSITIONS = ('vision', 'gps')
+
+
+def _merge(base, user):
+    out = copy.deepcopy(base)
+    for key, value in (user or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load(path=None):
+    """Configuración completa: DEFAULTS pisados por lo que tenga el archivo."""
+    user = {}
+    if path and os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            user = yaml.safe_load(f) or {}
+        if not isinstance(user, dict):
+            raise ValueError(f'{path}: tiene que ser un diccionario YAML')
+    return _merge(DEFAULTS, user)
+
+
+def _unknown_keys(user, base, prefix=''):
+    for key, value in (user or {}).items():
+        name = prefix + str(key)
+        if key not in base:
+            yield name
+        elif isinstance(base[key], dict) and isinstance(value, dict):
+            yield from _unknown_keys(value, base[key], name + '.')
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def problems(cfg):
+    """Lista de errores (vacía = se puede volar). Mensajes para el usuario."""
+    out = [f'clave desconocida: {k} (¿mal escrita?)' for k in _unknown_keys(cfg, DEFAULTS)]
+    s, seg, p = cfg['sala'], cfg['seguridad'], cfg['panel']
+    area = s.get('area')
+    if not (isinstance(area, list) and len(area) == 4 and all(_number(v) for v in area)):
+        out.append('sala.area: tienen que ser 4 números [norte_min, este_min, norte_max, este_max]')
+    elif area[2] - area[0] < 2.0 or area[3] - area[1] < 2.0:
+        out.append('sala.area: norte_max > norte_min y este_max > este_min, de al menos 2 m')
+    elif not (area[0] <= 0.0 <= area[2] and area[1] <= 0.0 <= area[3]):
+        out.append('sala.area: el despegue (0, 0) tiene que quedar dentro del área')
+    checks = [
+        ('sala.altura', s.get('altura'), 0.8, 10.0),
+        ('sala.velocidad', s.get('velocidad'), 0.2, 3.0),
+        ('sala.duracion_max', s.get('duracion_max'), 30.0, 3600.0),
+        ('seguridad.radio_dron', seg.get('radio_dron'), 0.1, 1.5),
+        ('seguridad.margen', seg.get('margen'), 0.1, 1.5),
+        ('panel.puerto', p.get('puerto'), 1, 65535),
+    ]
+    for name, value, lo, hi in checks:
+        if not _number(value) or not lo <= value <= hi:
+            out.append(f'{name}: {value!r} fuera de rango [{lo}, {hi}]')
+    for name in ('sala.volver_al_inicio', 'panel.https', 'simulacion.ventana',
+                 'simulacion.arranque_automatico'):
+        section, key = name.split('.')
+        if not isinstance(cfg[section].get(key), bool):
+            out.append(f'{name}: tiene que ser true o false')
+    if not isinstance(p.get('token'), str):
+        out.append('panel.token: tiene que ser texto (vacío = se genera solo)')
+    if cfg['simulacion'].get('sensor') not in SIM_SENSORS:
+        out.append(f"simulacion.sensor: {' | '.join(SIM_SENSORS)}")
+    if cfg['simulacion'].get('posicion') not in POSITIONS:
+        out.append(f"simulacion.posicion: {' | '.join(POSITIONS)}")
+    if cfg['dron'].get('sensor') not in DRONE_SENSORS:
+        out.append(f"dron.sensor: {' | '.join(DRONE_SENSORS)}")
+    if not isinstance(cfg['simulacion'].get('escenario'), str):
+        out.append('simulacion.escenario: nombre de src/uav_sim/scenarios (sin .yaml)')
+    return out
+
+
+def mapper_profile(cfg, mode):
+    """(archivo de config del mapper, descripción del sensor) para el modo."""
+    if mode == 'dron':
+        return DRONE_SENSORS[cfg['dron']['sensor']]
+    return SIM_SENSORS[cfg['simulacion']['sensor']]
+
+
+def mission_params(cfg, area=None):
+    """Parámetros de mission_node. `area`: la del escenario (simulación) o None = sala.area."""
+    s, seg = cfg['sala'], cfg['seguridad']
+    out = {
+        'map_mission.area': [float(v) for v in (area if area is not None else s['area'])],
+        'map_mission.altitude': float(s['altura']),
+        'takeoff_altitude': float(s['altura']),
+        'cruise_speed': float(s['velocidad']),
+        'map_mission.max_duration': float(s['duracion_max']),
+        'map_mission.return_home': bool(s['volver_al_inicio']),
+    }
+    radius, margin = float(seg['radio_dron']), float(seg['margen'])
+    base = DEFAULTS['seguridad']
+    if (radius, margin) != (base['radio_dron'], base['margen']):
+        # Lo que depende del tamaño del dron se recalcula con las mismas
+        # proporciones que los valores probados (0.45 / 0.35 -> 0.7, 0.65, 1.3).
+        emergency = round(radius + 0.7 * margin, 3)
+        out.update({
+            'avoid.robot_radius': radius,
+            'avoid.safety_margin': margin,
+            'avoid.emergency_distance': emergency,
+            'avoid.narrow_emergency_distance': round(radius + 0.05, 3),
+            'avoid.stop_distance': max(1.3, round(emergency + 0.6, 3)),
+            'plan.inflation_radius': round(radius + 0.2, 3),
+        })
+    return out
+
+
+def panel_params(cfg):
+    p = cfg['panel']
+    return {'port': int(p['puerto']), 'https': bool(p['https']), 'token': str(p['token'])}
+
+
+def get_value(cfg, dotted):
+    value = cfg
+    for part in dotted.split('.'):
+        value = value[part]
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    return str(value)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Revisa config/sala.yaml y lee valores para sala.sh')
+    ap.add_argument('archivo')
+    ap.add_argument('--revisar', action='store_true', help='sale con 1 si hay errores')
+    ap.add_argument('--valor', action='append', default=[], help='imprime un valor (p. ej. panel.puerto)')
+    args = ap.parse_args(argv)
+    try:
+        cfg = load(args.archivo)
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        print(f'❌ {args.archivo}: {e}', file=sys.stderr)
+        return 1
+    errors = problems(cfg)
+    if errors:
+        print(f'❌ {args.archivo}:', file=sys.stderr)
+        for e in errors:
+            print(f'   - {e}', file=sys.stderr)
+        return 1
+    for name in args.valor:
+        try:
+            print(get_value(cfg, name))
+        except (KeyError, TypeError):
+            print(f'❌ no existe {name}', file=sys.stderr)
+            return 1
+    if args.revisar and not args.valor:
+        print(f'✅ {args.archivo} OK')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

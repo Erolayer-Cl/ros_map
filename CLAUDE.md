@@ -72,6 +72,9 @@ TODOS=1 ./run_tests.sh    # los 16 escenarios (~3 min)
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m uav_sim.closed_loop --escenario 06_habitacion -v
 ```
 
+Uso: `config/sala.yaml` + `./sala.sh gazebo|falso|dron|parar|revisar`
+(`uav_mission/sala.py` lo valida y traduce; en simulación el escenario manda en
+área, altura y sus `parametros`). Panel HTTPS autofirmado en 8443.
 Con ROS: `colcon build --symlink-install`, `./launch_fake_sim.sh <escenario>`.
 Gazebo + PX4 SITL + panel: `./launch_sim_gazebo.sh` (docs/gazebo.md); panel sin
 ROS: `python3 -m uav_sim.closed_loop --escenario 15_casa_cerrada --panel 8080`.

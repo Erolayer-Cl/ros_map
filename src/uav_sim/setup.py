@@ -14,7 +14,6 @@ setup(
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.py')),
         (os.path.join('share', package_name, 'scenarios'), glob('scenarios/*.yaml')),
-        (os.path.join('share', package_name, 'airsim'), glob('airsim/*.json')),
         (os.path.join('share', package_name, 'gazebo'), glob('gazebo/*.yaml')),
         (os.path.join('share', package_name, 'gazebo', 'worlds'), glob('gazebo/worlds/*.sdf')),
         (os.path.join('share', package_name, 'gazebo', 'models', 'x500_lidar3d'),

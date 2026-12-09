@@ -1,0 +1,43 @@
+# Lo único que hay que tocar para mapear una sala.
+#
+#   ./sala.sh gazebo      simulación (Gazebo + PX4 SITL), el dron mapea solo
+#   ./sala.sh falso       simulación liviana sin Gazebo (sólo ROS 2)
+#   ./sala.sh dron        en la Jetson del dron real
+#   ./sala.sh parar       corta todo (aterriza primero)
+#   ./sala.sh revisar     revisa este archivo sin volar
+#
+# Lo que no está acá tiene valores por defecto probados (src/*/config/*.yaml).
+# Si una clave está mal escrita o fuera de rango, sala.sh no arranca y dice cuál.
+
+sala:
+  # Área a mapear en metros desde el punto de despegue:
+  # [norte_min, este_min, norte_max, este_max]. "Norte" = hacia donde mira el
+  # dron al despegar (sin GPS ni brújula), "este" = a su derecha.
+  # En simulación el área y la altura salen del escenario (son parte del mundo).
+  area: [-1.0, -5.0, 9.0, 5.0]
+  altura: 1.5              # m sobre el despegue
+  velocidad: 0.8           # m/s; más lento = mapa más limpio
+  duracion_max: 600        # s; después vuelve y aterriza aunque no haya terminado
+  volver_al_inicio: true   # al terminar vuelve al despegue y aterriza
+
+seguridad:
+  radio_dron: 0.45         # m, del centro a la punta de la hélice (medirlo)
+  margen: 0.35             # m extra que deja libre alrededor de cada obstáculo
+
+panel:
+  puerto: 8443             # https://<ip>:8443/
+  https: true              # certificado autofirmado: el navegador avisa la 1.a vez
+  token: ''                # vacío = se genera uno y sale en el log del panel
+
+simulacion:
+  escenario: 15_casa_cerrada   # src/uav_sim/scenarios (16_casa_obstaculos: amueblada)
+  sensor: lidar                # lidar | camara (como la frontal del dron real)
+  posicion: vision             # vision (como VIO/flujo óptico) | gps
+  ventana: true                # false = Gazebo sin ventana
+  arranque_automatico: true    # despega y mapea solo; false = esperar "Mapear sala"
+
+dron:
+  sensor: estereo              # estereo (IMX219-83) | realsense | mid360
+  puerto_px4: /dev/ttyTHS1     # UART de la Jetson a TELEM2 de la Pixhawk
+  baudios: 921600
+  # En el dron real NO despega solo: espera "Mapear sala" en el panel.

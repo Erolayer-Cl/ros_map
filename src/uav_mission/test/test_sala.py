@@ -1,0 +1,74 @@
+"""config/sala.yaml: carga, validación y traducción a parámetros de los nodos."""
+import os
+import tempfile
+import unittest
+
+from uav_mission import sala
+from uav_mission.mission_core import DEFAULTS, validate_params
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+SALA_YAML = os.path.join(REPO, 'config', 'sala.yaml')
+
+
+def _write(text):
+    f = tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False)
+    f.write(text)
+    f.close()
+    return f.name
+
+
+def _mission_ok(params):
+    merged = dict(DEFAULTS, **params)
+    errors, _ = validate_params(lambda name: merged[name])
+    return errors
+
+
+class SalaTest(unittest.TestCase):
+    def test_el_archivo_del_repo_es_valido(self):
+        cfg = sala.load(SALA_YAML)
+        self.assertEqual(sala.problems(cfg), [])
+        self.assertEqual(_mission_ok(sala.mission_params(cfg)), [])
+
+    def test_sin_archivo_valen_los_defaults(self):
+        cfg = sala.load(None)
+        self.assertEqual(cfg, sala.DEFAULTS)
+        self.assertEqual(sala.problems(cfg), [])
+
+    def test_clave_mal_escrita(self):
+        cfg = sala.load(_write('sala:\n  alutra: 2\n'))
+        self.assertTrue(any('sala.alutra' in p for p in sala.problems(cfg)))
+
+    def test_valores_fuera_de_rango(self):
+        cfg = sala.load(_write('sala:\n  velocidad: 9\n  area: [1, 1, 5, 5]\n'
+                               'dron:\n  sensor: webcam\n'))
+        probs = ' '.join(sala.problems(cfg))
+        self.assertIn('sala.velocidad', probs)
+        self.assertIn('despegue', probs)
+        self.assertIn('dron.sensor', probs)
+
+    def test_otro_tamanio_de_dron_sigue_siendo_valido(self):
+        for radius, margin in ((0.25, 0.2), (0.45, 0.1), (0.8, 0.5)):
+            cfg = sala.load(_write(f'seguridad:\n  radio_dron: {radius}\n  margen: {margin}\n'))
+            self.assertEqual(sala.problems(cfg), [])
+            self.assertEqual(_mission_ok(sala.mission_params(cfg)), [], (radius, margin))
+
+    def test_los_defaults_no_tocan_los_parametros_probados_de_esquive(self):
+        params = sala.mission_params(sala.load(None))
+        self.assertFalse(any(k.startswith(('avoid.', 'plan.')) for k in params))
+
+    def test_area_del_escenario_tiene_prioridad(self):
+        params = sala.mission_params(sala.load(None), area=[0, 0, 3, 3])
+        self.assertEqual(params['map_mission.area'], [0.0, 0.0, 3.0, 3.0])
+
+    def test_perfiles_de_mapper_existen(self):
+        config_dir = os.path.join(REPO, 'src', 'uav_wall_mapping', 'config')
+        for name, _ in list(sala.SIM_SENSORS.values()) + list(sala.DRONE_SENSORS.values()):
+            self.assertTrue(os.path.exists(os.path.join(config_dir, name)), name)
+
+    def test_cli_valor(self):
+        self.assertEqual(sala.main([SALA_YAML, '--valor', 'panel.puerto']), 0)
+        self.assertEqual(sala.main([_write('panel:\n  puerto: -3\n'), '--revisar']), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

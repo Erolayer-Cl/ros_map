@@ -35,7 +35,7 @@ todos los parámetros de `airsim_node` explícitos. Acá sólo cambia el
 
 ## 1. Preparar Unreal (una sola vez)
 
-1. Copiar `src/uav_sim/airsim/settings.json` a
+1. Copiar `extras/unreal/settings.json` a
    `C:\Users\<usuario>\Documents\AirSim\settings.json`. Respecto del repo de
    referencia agrega un sensor `"lidar"` (SensorType 6) que imita un Livox
    Mid-360: 16 canales, −7° a +52°, 360 mediciones por vuelta, 10 Hz, 40 m.
@@ -44,7 +44,7 @@ todos los parámetros de `airsim_node` explícitos. Acá sólo cambia el
    - `"DrawDebugPoints": true` dibuja los impactos del lidar en el viewport:
      útil para ver qué está viendo el dron (cuesta FPS).
    - Si se inclina el lidar (`"Pitch": -20`), pasar el mismo valor al launch:
-     `LIDAR_PITCH=-20 ./launch_sim_unreal.sh` (si no, el mapa sale torcido).
+     `LIDAR_PITCH=-20 extras/unreal/launch_sim_unreal.sh` (si no, el mapa sale torcido).
 2. Usar un mapa plano y despejado (el mapa por defecto del proyecto, o Blocks
    de Cosys-AirSim después de borrar los bloques alrededor del PlayerStart):
    las paredes de las pruebas se crean por script a 2-25 m del PlayerStart.
@@ -57,7 +57,7 @@ todos los parámetros de `airsim_node` explícitos. Acá sólo cambia el
 
 ```bash
 cd ~/Workspace/UAV_lab/Code/ros_map
-ESCENARIO=06_habitacion ./launch_sim_unreal.sh     # Unreal ya en Play
+ESCENARIO=06_habitacion extras/unreal/launch_sim_unreal.sh     # Unreal ya en Play
 ```
 
 En la ventana `stack` de tmux quedan los comandos:
@@ -197,7 +197,7 @@ Para probar con cualquier forma (no hace falta YAML):
    colisión es invisible para él.
 3. Play, y:
    ```bash
-   ./launch_sim_unreal.sh                       # sin ESCENARIO
+   extras/unreal/launch_sim_unreal.sh                       # sin ESCENARIO
    # definir el área a mapear (relativa al despegue: N_min, E_min, N_max, E_max)
    ros2 param set /mission_node map_mission.area "[-5.0, -15.0, 25.0, 15.0]"
    ros2 service call /mission/map std_srvs/srv/Trigger

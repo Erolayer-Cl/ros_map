@@ -146,6 +146,8 @@ modificar después.
 | Fase | Caso 15 Gazebo (cobertura / planas / irreg. / obst. / despeje) | Caso 16 Gazebo | QA | Líneas `mission_core` | Parámetros visibles |
 |---|---|---|---|---|---|
 | 0 (hoy) | 87 % / 5 / 2 / 2 / – | 89 % / 4 / 7 / 4 / 0.52 m | 62/65, 0 choques | 1 504 | ~140 |
+| 1 (parcial: E1, E4, E5, HTTPS) | – | – | 62/65 + 9e/9f nuevos (estéreo) | 1 530 | ~140 |
+| 2 (`sala.yaml`, `sala.sh`, Unreal a `extras/`) | falso: 87 %, "mapeo completo" | `./sala.sh gazebo`: 90 % / 4 / 6 / 5, solo de punta a punta | sin cambios | 1 530 | 15 en `sala.yaml` |
 
 ## 6. Decisiones del usuario (2026-12)
 

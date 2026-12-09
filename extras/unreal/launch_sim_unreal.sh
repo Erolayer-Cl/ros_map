@@ -1,8 +1,8 @@
 #!/bin/bash
 # Simulación con Unreal + Cosys-AirSim + PX4 v1.17 SITL + este stack, en tmux.
 #
-#   ESCENARIO=06_habitacion ./launch_sim_unreal.sh
-#   ./launch_sim_unreal.sh            # sin escenario: paredes puestas a mano en Unreal
+#   ESCENARIO=06_habitacion extras/unreal/launch_sim_unreal.sh
+#   extras/unreal/launch_sim_unreal.sh          # sin escenario: paredes puestas a mano en Unreal
 #
 # Ventanas:
 #   infra  -> PX4 SITL (none_iris), MicroXRCEAgent, airsim_node, foxglove_bridge
@@ -17,7 +17,8 @@ ESCENARIO="${ESCENARIO:-}"
 LIDAR_PITCH="${LIDAR_PITCH:-0.0}"
 ROS_SETUP="/opt/ros/${ROS_DISTRO:-humble}/setup.bash"
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Extra: Unreal + Cosys-AirSim. Lo principal es Gazebo (../../sala.sh gazebo).
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)   # raíz del repo
 UAV_LAB_DIR=$(cd "$SCRIPT_DIR/../.." && pwd)
 WS_DIR="$SCRIPT_DIR"
 PX4_DIR="$UAV_LAB_DIR/dependencias/PX4-Autopilot"
@@ -39,7 +40,7 @@ fi
 sleep 1
 
 echo "⚠️  Abrí el proyecto en Unreal (con AirSimGameMode y el settings.json de"
-echo "   src/uav_sim/airsim/settings.json copiado a Documents\\AirSim\\) y dale Play."
+echo "   extras/unreal/settings.json copiado a Documents\\AirSim\\) y dale Play."
 read -p "Enter cuando Unreal esté en Play... " _
 
 SRC="source $ROS_SETUP && source $WS_DIR/install/setup.bash"

@@ -11,7 +11,7 @@ Para el panel solo (sin Gazebo), ver §6.
    └──(gz_bridge de PX4)──► PX4 SITL ──uXRCE-DDS──► /fmu/out/* ──► mapper_node ──► /map, /walls
                               ▲                                   mission_node ──► /fmu/in/*
                               └──────────── /fmu/in/* ◄────────────┘      │
-                                                                  dashboard_node ──► http://:8080/
+                                                                  dashboard_node ──► https://:8443/
 ```
 
 ## 1. Instalar (Ubuntu 22.04 + Humble, o 24.04 + Jazzy)
@@ -51,7 +51,7 @@ cd ~/Workspace/UAV_lab/Code/ros_map && colcon build && source install/setup.bash
 
 ```bash
 ./launch_sim_gazebo.sh                          # casa cerrada, dron con lidar 3D
-# abrir http://localhost:8080/  ->  "Mapear área"
+./sala.sh gazebo   # o directamente este script; abrir https://localhost:8443/ -> "Mapear sala"
 ```
 
 | Variable | Valor por defecto | Para qué |
@@ -61,7 +61,7 @@ cd ~/Workspace/UAV_lab/Code/ros_map && colcon build && source install/setup.bash
 | `POSICION` | `vision` | de dónde saca posición el EKF de PX4: `vision` = pose de Gazebo como visión externa (sin GPS ni brújula, como en un interior); `gps` = GPS + magnetómetro simulados (ver §5) |
 | `HEADLESS` | `0` | `1` = Gazebo sin ventana |
 | `AUTO` | `0` | `1` = la misión de mapeo arranca sola |
-| `PANEL_PORT` | `8080` | puerto del panel |
+| `PANEL_PORT` | `8443` | puerto del panel |
 | `PX4_DIR` | `<UAV_lab>/dependencias/PX4-Autopilot` | dónde está PX4 compilado |
 
 El script hace, en orden: genera el mundo, abre `gz sim`, arranca
@@ -215,7 +215,7 @@ sensor de profundidad dentro de ella).
 
 ## 6. Panel de control HTTP (`uav_dashboard`)
 
-`dashboard_node` sirve una página en `http://<ip>:8080/` (sin dependencias
+`dashboard_node` sirve una página en `https://<ip>:8443/` (certificado autofirmado, `certs.py`) (sin dependencias
 externas: funciona sin internet en la estación de tierra) con:
 
 - **Mapa 2D**: la grilla de ocupación (`/map`), las paredes clasificadas
@@ -239,7 +239,7 @@ con la cabecera `X-Panel: 1`.
 Seguridad: el panel puede mandar a despegar o aterrizar. Por defecto escucha
 en todas las interfaces (para verlo desde la notebook en la misma red). En una
 red que no es de confianza: `token:=<algo>` (la página lo pide) o
-`host:=127.0.0.1` y un túnel `ssh -L 8080:localhost:8080 jetson`;
+`host:=127.0.0.1` y un túnel `ssh -L 8443:localhost:8443 jetson`;
 `allow_commands:=false` lo deja de sólo lectura. Ver `config/dashboard.yaml`.
 
 Se lanza solo con `gazebo.launch.py` y `fake_sim.launch.py` (`panel_port:=0`

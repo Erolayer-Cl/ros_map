@@ -6,9 +6,11 @@
 #   AUTO=true ./launch_fake_sim.sh 05_trampa_U  # arranca sola la misión del escenario
 set -e
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ROS_SETUP="/opt/ros/${ROS_DISTRO:-humble}/setup.bash"
+ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
+INSTALL_DIR="${INSTALL_DIR:-$SCRIPT_DIR/install}"
 ESCENARIO="${1:-06_habitacion}"
-source "$ROS_SETUP"
-source "$SCRIPT_DIR/install/setup.bash"
+set +u
+[ -f "$ROS_SETUP" ] && source "$ROS_SETUP"
+source "$INSTALL_DIR/setup.bash"
 exec ros2 launch uav_sim fake_sim.launch.py escenario:="$ESCENARIO" auto:="${AUTO:-false}" \
-  lidar_pitch:="${LIDAR_PITCH:-0.0}"
+  lidar_pitch:="${LIDAR_PITCH:-0.0}" sala:="${SALA:-}"

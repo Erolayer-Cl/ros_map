@@ -14,7 +14,7 @@ Humble** que:
   paredes en el mundo y se ve cómo el dron las dibuja. Los mismos casos corren
   sin Unreal (simulador falso con ROS) y sin nada (simulación offline en Python);
 - corre en **Gazebo Harmonic + PX4 SITL** en un mapa cerrado (`15_casa_cerrada`)
-  y trae un **panel de control web** (`uav_dashboard`, http://localhost:8080/)
+  y trae un **panel de control web** (`uav_dashboard`, https://localhost:8443/)
   con el mapa 2D en vivo, las paredes, el estado y los botones de la misión.
 
 Toma como referencia el repo [`UAV_ros2-beta`](https://github.com/Laboratorio-VNT/UAV_ros2-beta)
@@ -32,6 +32,27 @@ cruz roja = despegue. Mapas generados por la simulación de lazo cerrado.*
 
 ---
 
+## Uso rápido: mapear una sala
+
+Todo se configura en **`config/sala.yaml`** (área, altura, velocidad, tamaño
+del dron, panel, sensor) y se maneja con un solo comando:
+
+```sh
+./sala.sh revisar   # revisa config/sala.yaml
+./sala.sh gazebo    # simulación: el dron despega, explora, mapea, vuelve y aterriza solo
+./sala.sh falso     # lo mismo sin Gazebo (sólo ROS 2)
+./sala.sh dron      # en la Jetson del dron real (espera "Mapear sala" en el panel)
+./sala.sh parar
+```
+
+El mapa 2D se ve en vivo en **https://<ip>:8443/**. El certificado es
+autofirmado: el navegador avisa la primera vez ("Avanzado" -> "Continuar").
+Si el panel escucha en la red, la clave (token) sale en el log.
+
+![](docs/img/panel_sala_https.png)
+
+Qué hace falta en el dron real: [docs/dron-minimo.md](docs/dron-minimo.md).
+
 ## Qué sensor usar
 
 Resumen de [docs/sensores.md](docs/sensores.md): **Livox Mid-360** (lidar 3D
@@ -46,7 +67,7 @@ ZED X Mini) con menos alcance y campo visual. Hay un YAML listo para cada caso.
 |---|---|
 | [docs/gazebo.md](docs/gazebo.md) | Gazebo Harmonic + PX4 SITL en el mapa cerrado, sensores, tiempos, posición del EKF, panel HTTP. |
 | [docs/sensores.md](docs/sensores.md) | Comparativa de sensores, recomendación, cómo conectar cada uno. |
-| [docs/casos-de-prueba-unreal.md](docs/casos-de-prueba-unreal.md) | Los 9 casos de prueba en Unreal paso a paso, y cómo poner paredes a mano. |
+| [extras/unreal/README.md](extras/unreal/README.md) | Los 9 casos de prueba en Unreal paso a paso, y cómo poner paredes a mano. |
 | [docs/arquitectura.md](docs/arquitectura.md) | Nodos, tópicos, marcos, algoritmos (mapa, paredes, VFH+, A*, fronteras). |
 | [docs/jetson-px4-1.17.md](docs/jetson-px4-1.17.md) | Dron real: Jetson, uXRCE-DDS por TELEM2, parámetros de PX4 v1.17, Mid-360, primer vuelo. |
 | [docs/evasion-entornos-reales.md](docs/evasion-entornos-reales.md) | Qué hacen PX4, ArduPilot y los planificadores que vuelan de verdad; qué adoptamos (frenado físico, tiempos, filtros, failsafes) y qué no cubrimos. |
@@ -119,11 +140,11 @@ compilado, `MicroXRCEAgent` y `ros_gz_bridge`):
 ```bash
 ./launch_sim_gazebo.sh                    # casa cerrada + x500 con lidar 3D + panel
 ESCENARIO=16_casa_obstaculos ./launch_sim_gazebo.sh   # la casa amueblada
-# abrir http://localhost:8080/ y apretar "Mapear área"
+# abrir https://localhost:8443/ y apretar "Mapear sala"
 SENSOR=depth ./launch_sim_gazebo.sh       # cámara de profundidad al frente
 ```
 
-El panel también funciona con `launch_fake_sim.sh` (puerto 8080) y sin ROS:
+El panel también funciona con `launch_fake_sim.sh` (puerto 8443, HTTPS) y sin ROS:
 
 ```bash
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim:src/uav_dashboard \
@@ -134,11 +155,11 @@ PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim:src/uav_dashboard \
 
 ## Simulación con Unreal
 
-Ver [docs/casos-de-prueba-unreal.md](docs/casos-de-prueba-unreal.md). En corto:
+Ver [extras/unreal/README.md](extras/unreal/README.md). En corto:
 
 ```bash
-cp src/uav_sim/airsim/settings.json /mnt/c/Users/<usuario>/Documents/AirSim/settings.json
-ESCENARIO=06_habitacion ./launch_sim_unreal.sh           # Unreal ya en Play
+cp extras/unreal/settings.json /mnt/c/Users/<usuario>/Documents/AirSim/settings.json
+ESCENARIO=06_habitacion extras/unreal/launch_sim_unreal.sh         # Unreal ya en Play
 ros2 run uav_sim spawn_scenario --escenario 06_habitacion --limpiar   # pone las paredes
 ros2 service call /mission/map std_srvs/srv/Trigger
 ```
@@ -245,7 +266,7 @@ src/
     ├── gazebo/          mundos .sdf generados, modelos x500_lidar3d y x500_depth_vio, bridge.yaml
     └── airsim/          settings.json de Cosys-AirSim con lidar
 docs/                    sensores, casos de prueba Unreal, arquitectura, Jetson + PX4 1.17
-launch_sim_unreal.sh, launch_sim_gazebo.sh, launch_fake_sim.sh, stop_sim.sh, setup_workspace.sh, run_tests.sh
+sala.sh, launch_sim_gazebo.sh, launch_fake_sim.sh, stop_sim.sh, setup_workspace.sh, run_tests.sh
 ```
 
 ## Estado de la verificación
