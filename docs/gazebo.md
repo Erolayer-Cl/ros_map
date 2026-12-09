@@ -300,13 +300,16 @@ Resultados (2026-12, mismo equipo que §5.1):
 | Caso | Dron | Fin | Área | Nota |
 |---|---|---|---|---|
 | 15 casa cerrada | `actual` | INCOMPLETO | 14–27 % (2 corridas) | Desde el despegue casi todo está a más de 4 m: no ve, no puede dar nada por libre y no avanza; ni siquiera volvió al despegue (aterrizó en el lugar). La nube 3D está limpia (mediana 3 cm a la pared, 0 fantasmas). |
-| 15 casa cerrada | `actual_tfluna` | RESULTADO_T15 | | |
+| 15 casa cerrada | `actual_tfluna` | INCOMPLETO (tiempo máximo, 600 s) | ~64 % (celdas conocidas del área en el `.pgm`; las de `actual` dan 12 y 23 % medidas igual) | Cruza la puerta y mapea los dos ambientes del este: 5 planas / 6 irregulares / 3 obstáculos. Al volver tampoco llegó al despegue (aterrizó en el lugar). |
 
 Offline (QA, misma estéreo simulada): 9j estéreo sola en la casa 41 %; 9k con
 TF-Luna llega al 80 % (lento, 157 s).
 
 **Para la compra**: con la IMX219-83 sola el dron no mapea una casa con
-ambientes de más de 4 m; el TF-Luna (≈ USD 25) es lo que le permite avanzar.
+ambientes de más de 4 m (12–27 %); con el TF-Luna (≈ USD 25) llega a ~64 % en
+el mismo tiempo, casi 3 veces más. Sigue siendo lento y en las dos variantes
+la vuelta al despegue falla por "sin progreso": queda para la fase D (la
+cámara de profundidad del dron `ideal` llega a 84 %, §5.1).
 
 ## 6. Panel de control HTTP (`uav_dashboard`)
 

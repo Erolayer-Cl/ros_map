@@ -248,7 +248,8 @@ Estado:
   fuente de posición en el panel) hechas. Con flujo: 84-85 % pero paredes
   irregulares por deriva. Fase C en curso: TF-Luna + paredes lisas offline,
   Gazebo `actual`/`actual_tfluna` (`x500_estereo` + `stereo_node` SGBM +
-  texturas) hechos; estéreo sola 14–27 % en el caso 15 (docs/gazebo.md §5.2).
+  texturas) hechos; estéreo sola 14–27 % en el caso 15, con TF-Luna ~64 % (docs/gazebo.md §5.2);
+  en las dos la vuelta al despegue falla ("sin progreso").
   Falta 16/17 en Gazebo y la latencia del flujo; después D (HITL). QA 66/72.
 - Pendiente: probar en vuelo.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
