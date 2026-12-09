@@ -199,6 +199,11 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   = libre hasta `range.no_hit_free_range` (débil); NaN o bajo el mínimo = "no
   sé", no se integra (`cloud.classify_range`). Así el TF-Luna confirma lo que
   la estéreo no puede (`no_hit_free_range` 0) y ve paredes lisas (QA 9g/9h).
+- Estéreo en Gazebo (`stereo_node`): sin textura no hay puntos; los mundos
+  llevan textura de grano fino y el visual de cada pared va en tramos (si no,
+  Gazebo la estira y SGBM ve el 6 %). Se descartan los píxeles pegados a zonas
+  sin textura (borde pared/cielo = puntos falsos a 0.5 m). Un `stereo_node`
+  viejo vivo publica en el mismo tópico: matar todo antes de otra corrida.
 - Paredes lisas en escenarios: `lisa: true`; la estéreo simulada
   (`smooth_dropout`) no les saca puntos, el lidar y el telémetro sí.
 - Paso angosto: el A* marca `narrow` sólo si el camino pasa entre obstáculos
@@ -241,8 +246,10 @@ Estado:
 - Plan SITL/HITL (docs/plan-sitl-hitl.md): fase A (paredes cortadas en
   esquinas) y B (`./sala.sh sitl` con el dron ideal, flujo óptico, aviso de
   fuente de posición en el panel) hechas. Con flujo: 84-85 % pero paredes
-  irregulares por deriva. Fase C en curso (TF-Luna + paredes lisas offline
-  hechos; falta Gazebo `actual`), después D (HITL). QA 65/70.
+  irregulares por deriva. Fase C en curso: TF-Luna + paredes lisas offline,
+  Gazebo `actual`/`actual_tfluna` (`x500_estereo` + `stereo_node` SGBM +
+  texturas) hechos; estéreo sola 14–27 % en el caso 15 (docs/gazebo.md §5.2).
+  Falta 16/17 en Gazebo y la latencia del flujo; después D (HITL). QA 66/72.
 - Pendiente: probar en vuelo.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre

@@ -57,7 +57,7 @@ cd ~/Workspace/UAV_lab/Code/ros_map && colcon build && source install/setup.bash
 | Variable | Valor por defecto | Para qué |
 |---|---|---|
 | `ESCENARIO` | `15_casa_cerrada` | cualquier YAML de `src/uav_sim/scenarios` (se convierte a `.sdf`) |
-| `SENSOR` | `lidar` | `ideal` = `x500_ideal` (el dron propuesto: cámara de profundidad + TF-Luna + flujo óptico, §5.1); `lidar` = `x500_lidar3d` (360°); `camara`/`depth` = `x500_depth_vio` (el `x500_depth` de PX4: cámara al frente) |
+| `SENSOR` | `lidar` | `ideal` = `x500_ideal` (el dron propuesto: cámara de profundidad + TF-Luna + flujo óptico, §5.1); `actual` / `actual_tfluna` = `x500_estereo` (la IMX219-83 de hoy, sin o con TF-Luna, §5.2); `lidar` = `x500_lidar3d` (360°); `camara`/`depth` = `x500_depth_vio` (el `x500_depth` de PX4: cámara al frente) |
 | `POSICION` | `vision` (`flujo` con `ideal`) | de dónde saca posición el EKF de PX4: `vision` = pose de Gazebo como visión externa (sin GPS ni brújula, como en un interior); `flujo` = flujo óptico + telémetro abajo, sin GPS, visión ni brújula (sólo `ideal`); `gps` = GPS + magnetómetro simulados (ver §5) |
 | `PX4_GZ_MODEL_POSE` | `0,0,0,0,0,1.5708` | dónde aparece el dron: mirando al norte del escenario (sin brújula, ese rumbo es el 0 del EKF) |
 | `HEADLESS` | `0` | `1` = Gazebo sin ventana |
@@ -175,7 +175,9 @@ python3 -m uav_sim.gazebo_world --escenario 15_casa_cerrada -o src/uav_sim/gazeb
 |---|---|---|---|
 | `lidar` | `x500_lidar3d` (este repo): `x500` + `gpu_lidar` 360 × 16 canales, −7°..+52°, 10 Hz, 0.15 m arriba | gz `/lidar/points` → `/gz/lidar/points` | `mapper_gazebo_lidar.yaml` |
 | `depth` | `x500_depth_vio` = `x500_depth` de PX4 (OAK-D Lite al frente, 73°) + odometría | gz `/depth_camera/points` → `/gz/depth_camera/points` | `mapper_gazebo_depth.yaml` |
-| `ideal` | `x500_ideal` (este repo) = `x500_depth` + telémetro abajo + TF-Luna al frente + odometría (§5.1) | igual que `depth` | `mapper_gazebo_depth.yaml` |
+| `ideal` | `x500_ideal` (este repo) = `x500_depth` + telémetro abajo + TF-Luna al frente + odometría (§5.1) | igual que `depth` | `mapper_gazebo_depth.yaml` + `mapper_gazebo_tfluna.yaml` |
+| `actual` | `x500_estereo` (este repo): dos cámaras 640x480 a 60 mm + TF-Luna + odometría (§5.2) | gz `/stereo/{left,right}/image_raw` → `stereo_node` (SGBM) → `/stereo/points2` | `mapper_gazebo_stereo.yaml` |
+| `actual_tfluna` | igual que `actual` | igual + `/gz/tfluna/scan` | `mapper_gazebo_stereo.yaml` + `mapper_gazebo_tfluna.yaml` |
 
 Verificado con Gazebo Harmonic (gz-sim 8.10, render por software llvmpipe):
 
@@ -226,8 +228,8 @@ antes de comprar. Modelo `x500_ideal` (`src/uav_sim/gazebo/models/`):
 - **Telémetro hacia abajo**: `gpu_lidar` de un rayo en el link
   `lidar_sensor_link`, sensor `lidar`. Son los nombres que lee el `gz_bridge`
   de PX4, así que llega solo a `distance_sensor` (orientación hacia abajo).
-- **TF-Luna al frente** (0.2–8 m, 50 Hz) → `/gz/tfluna/scan`. Todavía no entra
-  al mapper (fase C).
+- **TF-Luna al frente** (0.2–8 m, 10 Hz) → `/gz/tfluna/scan`, y de ahí al
+  mapper como telémetro (`mapper_gazebo_tfluna.yaml`, fase C).
 - **Flujo óptico emulado**: el plugin `optical_flow` de PX4 necesita OpenCV y no
   siempre compila. `flow_sensor_sim` (`uav_sim/flow_sensor.py`, Python puro y
   con pruebas) calcula, desde la pose real de Gazebo y la distancia al piso, lo
@@ -267,6 +269,44 @@ Qué dice para el dron real:
 - El render por software deja la nube a ~3 Hz con huecos de hasta 1.4 s: el
   dron frena seguido ("se cortaron los datos de obstáculos", ~40–100 veces por
   vuelo). Es una limitación de esta PC, no del stack; con GPU va a 30 Hz.
+
+### 5.2 El dron de hoy (`SENSOR=actual` / `actual_tfluna`)
+
+La estéreo PASIVA Waveshare IMX219-83 tal cual está en el dron. Modelo
+`x500_estereo`:
+
+- **Dos cámaras** `camera` de Gazebo, 640x480 en gris, 73° (1.274 rad), base
+  60 mm (izquierda en y = +0.03), 10 Hz, ruido de imagen. Gazebo las da ya
+  rectificadas (pinhole ideal).
+- **`stereo_node`** (`uav_wall_mapping`, necesita `python3-opencv`): disparidad
+  OpenCV SGBM → `/stereo/points2` en el marco óptico de la izquierda, lo mismo
+  que `stereo_image_proc` en la Jetson. Descarta los píxeles sin textura y los
+  pegados a una zona sin textura (en el borde pared/cielo SGBM inventaba puntos a
+  0.5 m del dron). Con el dron quieto a 3 m de una pared: 0 puntos a más de
+  0.2 m de una superficie, sesgo de 8 cm. Usa ~1.5 núcleos (en la Orin NX
+  conviene la disparidad en GPU: VPI o Isaac ROS ESS).
+- **Texturas** en los mundos (`gazebo_world.py`, modelo `ros_map_texturas`):
+  revoque y madera, grano fino, el visual de cada pared partido en tramos (si
+  no, la textura se estira a lo ancho y SGBM encuentra el 6 % de los píxeles) y
+  dos luces de relleno. Las superficies `lisa: true` quedan sin textura: la
+  estéreo no las ve, como una pared blanca real.
+- `actual_tfluna` suma el TF-Luna frontal al mapper
+  (`mapper_gazebo_tfluna.yaml`: un rayo, sin eco = libre hasta 6 m como
+  evidencia débil). El dron `ideal` también lo usa.
+- Posición: `vision` (la pose de Gazebo, como un VIO con la misma cámara).
+
+Resultados (2026-12, mismo equipo que §5.1):
+
+| Caso | Dron | Fin | Área | Nota |
+|---|---|---|---|---|
+| 15 casa cerrada | `actual` | INCOMPLETO | 14–27 % (2 corridas) | Desde el despegue casi todo está a más de 4 m: no ve, no puede dar nada por libre y no avanza; ni siquiera volvió al despegue (aterrizó en el lugar). La nube 3D está limpia (mediana 3 cm a la pared, 0 fantasmas). |
+| 15 casa cerrada | `actual_tfluna` | RESULTADO_T15 | | |
+
+Offline (QA, misma estéreo simulada): 9j estéreo sola en la casa 41 %; 9k con
+TF-Luna llega al 80 % (lento, 157 s).
+
+**Para la compra**: con la IMX219-83 sola el dron no mapea una casa con
+ambientes de más de 4 m; el TF-Luna (≈ USD 25) es lo que le permite avanzar.
 
 ## 6. Panel de control HTTP (`uav_dashboard`)
 

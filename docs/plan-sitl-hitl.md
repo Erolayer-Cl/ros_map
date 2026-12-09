@@ -59,16 +59,17 @@ Partes:
    (`EKF2_HGT_REF=0`, como recomienda PX4 con flujo), GPS, visión y brújula
    apagados. Sin brújula el rumbo 0 es el del despegue: el dron aparece mirando
    al norte del escenario. Detalle y resultados: [gazebo.md](gazebo.md) §5.1.
-2. **Modelo `x500_estereo`**: dos `camera` de Gazebo, 73° H, 640x480, 15 Hz,
+2. ✅ **Modelo `x500_estereo`**: dos `camera` de Gazebo, 73° H, 640x480, 10 Hz,
    separadas 60 mm, con ruido de imagen. Puente gz→ROS de las dos imágenes +
-   `camera_info`, y `stereo_image_proc` publica `/stereo/points2`, que es lo
-   mismo que publicará la Jetson. Así **el perfil `mapper_imx219_stereo.yaml` se
-   prueba sin cambios**, con el mismo cálculo de profundidad que en el dron.
-3. **Piso y paredes con textura** en `gazebo_world.py` (E9): sin textura el
+   `camera_info`, y `stereo_node` (OpenCV SGBM; `stereo_image_proc` no estaba
+   en este equipo) publica `/stereo/points2`, lo mismo que publicará la Jetson.
+   `mapper_gazebo_stereo.yaml` = `mapper_imx219_stereo.yaml` con el montaje del
+   modelo. Detalle y resultados: [gazebo.md](gazebo.md) §5.2.
+3. ✅ **Paredes con textura** en `gazebo_world.py` (E9): sin textura el
    flujo óptico no mide y la estéreo no encuentra puntos. Ojo: para probar E8 hace
    falta **al menos una pared lisa** a propósito. Escenario nuevo
    `17_sala_pared_lisa`.
-4. **Telémetro frontal → mapper**: el `LW20` frontal publica un `LaserScan`/`Range`;
+4. ✅ **Telémetro frontal → mapper**: el `LW20` frontal publica un `LaserScan`/`Range`;
    el mapper lo usa como un rayo más (impacto o "libre hasta X"). Pure Python en
    `sectors.py`/`occupancy.py`, con prueba unitaria y un caso QA nuevo (9g: estéreo
    + telémetro).
@@ -152,7 +153,7 @@ repetición). **La primera corrida con el dron la hacés vos** siguiendo
 |---|---|---|
 | A ✅ | E2/E3: paredes cortadas en las esquinas y por tipo. Hecho: Gazebo caso 16 = 7 planas / 5 irregulares / 8 obstáculos, sin diagonales que crucen la sala. Queda: la mitad este del tabique y el muro en L a veces salen irregulares. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
 | B ✅ | SITL `ideal`: modelo, flujo óptico emulado (sin necesidad de piso con textura), aviso de fuente de posición (E6), `./sala.sh sitl`. Hecho: con flujo óptico 15 → completo 84 % (5/5/2), 16 → 85 %, 1 zona sin llegar (2/8/5). Vuela y cubre; las paredes salen irregulares por la deriva (~1 %): para el plano hace falta VIO o flujo + VIO ([gazebo.md](gazebo.md) §5.1). | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
-| C (en curso) | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. Hecho, sin Gazebo: paredes lisas (`lisa: true`), TF-Luna en el mapper y en la simulación, escenario 17, QA 9g/9h/9i: **estéreo sola choca contra la pared lisa; con TF-Luna pasa** (despeje 1.03 m) y cubre la sala grande. E7: las fronteras largas se parten en tramos de 3 m (el mapeo cortaba con 30 % "completo"). Falta: Gazebo `actual`. | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
+| C (en curso) | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. Hecho, sin Gazebo: paredes lisas (`lisa: true`), TF-Luna en el mapper y en la simulación, escenario 17, QA 9g/9h/9i: **estéreo sola choca contra la pared lisa; con TF-Luna pasa** (despeje 1.03 m) y cubre la sala grande. E7: las fronteras largas se parten en tramos de 3 m (el mapeo cortaba con 30 % "completo"). Gazebo: `x500_estereo` + `stereo_node` (SGBM) + texturas hechos; caso 15: `actual` 14–27 % (no avanza: todo a más de 4 m), `actual_tfluna` en [gazebo.md](gazebo.md) §5.2. Falta: 16 y 17 en Gazebo y la latencia del flujo (`EKF2_OF_DELAY`). | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
 | D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | Cada etapa se corre con un comando y deja una carpeta que se puede repetir en la PC. |
 | E | Partir archivos grandes, README de una página (F3, F4). | Sin cambio de comportamiento: las tablas de B/C dan igual. |
 | F | Etapa `sih` opcional (§3.4), si hace falta. | Misión completa con la placa real sin hélices. |
