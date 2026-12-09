@@ -124,8 +124,10 @@ mision:
   area: [-2.5, -6.5, 16.5, 6.5]
   estrategia: frontier
 esperado:
-  paredes_planas_min: 4
+  # perímetro (4) + tabique (2) planos aunque tengan muebles y tabiques en T.
+  paredes_planas_min: 6
   paredes_irregulares_min: 1
-  obstaculos_min: 4
+  paredes_irregulares_max: 3
+  obstaculos_min: 6
   cobertura_min: 0.75
   estado_final: DONE

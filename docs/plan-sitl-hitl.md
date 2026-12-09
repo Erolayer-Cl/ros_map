@@ -159,10 +159,20 @@ la fase D se entrega con pruebas sobre el ROS falso de `qa/nodos` y un PX4 SITL
 haciendo de Pixhawk. **La primera corrida con la placa la tenés que hacer vos**
 siguiendo `docs/hitl.md`.
 
-## 5. Decisiones abiertas
+## 5. Decisiones del usuario (2026-12)
 
-1. ¿El SITL por defecto es `ideal` (lo recomendado) o `actual` (lo que hay)?
-   Propuesta: `ideal` en `sala.sh sitl`, y `actual` con una línea en `sala.yaml`.
-2. ¿Cuál telémetro frontal? Propuesta: TF-Luna (8 m, serie/I2C, barato) a la
-   Jetson por USB-serie, no a la Pixhawk: así lo lee el mapper directo.
-3. ¿Hay un lugar amplio (gimnasio, galpón) para las etapas `manual` a `obstaculo`, antes de la sala?
+1. **SITL por defecto: `ideal`**, con todo lo sugerido (flujo óptico + telémetro
+   abajo, cámara frontal, TF-Luna al frente). El SITL es la especificación de
+   lo que hay que comprar.
+2. **Telémetro frontal: TF-Luna** (0.2-8 m, 2° de haz, 100 Hz). Va a la Jetson
+   por USB-serie y lo lee el mapper.
+3. **Sólo hay lugares chicos** para las pruebas físicas. Las etapas se ajustan:
+   - `manual`: sólo despegue, quieto y aterrizaje a mano, a 0.5-1 m de altura,
+     con protectores de hélice.
+   - `hover`: 0.8 m de altura y geocerca de 1 m alrededor del despegue.
+   - `obstaculo`: 2 m a 0.3 m/s, con la caja a 1.5 m.
+   - `sala`: velocidad 0.4 m/s.
+   - El chequeo exige que el área de `sala.yaml` deje ≥ 1 m libre alrededor del
+     despegue y avisa si hay pasos de menos de 1.4 m (el mínimo con un dron
+     de 0.45 m de radio).
+   - La etapa `a_mano` toma más peso: es donde más se aprende sin riesgo.

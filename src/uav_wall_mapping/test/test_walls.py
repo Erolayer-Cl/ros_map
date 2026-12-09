@@ -92,6 +92,36 @@ class WallExtractorTest(unittest.TestCase):
         walls = self.ex.extract(*raster(circle))
         self.assertEqual(kinds(walls), [OBSTACLE])
 
+    def test_wall_with_t_junction_stays_flat(self):
+        """Un tabique que llega en T al medio de una pared no la vuelve irregular."""
+        pts = np.vstack((segment((0, -6), (12, -6)), segment((6, -6), (6, -2))))
+        walls = self.ex.extract(*raster(pts, viewer=(3, -3)))
+        self.assertEqual(kinds(walls), [FLAT, FLAT, FLAT][:len(walls)])
+        long_walls = [w for w in walls if w.length > 5.0]
+        self.assertTrue(long_walls, [(w.kind, w.length) for w in walls])
+        self.assertTrue(all(w.kind == FLAT for w in long_walls))
+
+    def test_rubble_against_a_smooth_wall_is_split(self):
+        """Pared lisa de 14 m con escombros contra los últimos 5 m: un tramo
+        plano largo y una pared irregular, no una sola irregular de 14 m."""
+        rng = np.random.default_rng(3)
+        wall = segment((0, -6), (14, -6))
+        rubble = np.vstack([segment((9 + 0.5 * i, -5.4 + rng.uniform(-0.3, 0.3)),
+                                    (9.5 + 0.5 * i, -5.4 + rng.uniform(-0.3, 0.3)))
+                            for i in range(10)])
+        walls = self.ex.extract(*raster(np.vstack((wall, rubble)), viewer=(5, 0)))
+        flats = [w for w in walls if w.kind == FLAT]
+        self.assertTrue(any(w.length >= 7.5 for w in flats), [(w.kind, round(w.length, 1)) for w in walls])
+        self.assertIn(IRREGULAR, kinds(walls))
+        self.assertFalse(any(w.kind == IRREGULAR and w.length > 8.0 for w in walls))
+
+    def test_dentated_wall_is_not_flattened(self):
+        """Dientes cortos y repetidos son la forma de la pared, no uniones."""
+        base = [segment((0, -6), (14, -6))]
+        teeth = [segment((0.5 + 1.0 * i, -5.6), (0.8 + 1.0 * i, -5.6)) for i in range(13)]
+        walls = self.ex.extract(*raster(np.vstack(base + teeth), viewer=(5, 0)))
+        self.assertNotIn(FLAT, kinds(walls))
+
     def test_door_gap_is_kept(self):
         """Una puerta de 1 m no se tiene que "cerrar" uniendo las dos paredes."""
         pts = np.vstack((segment((0, -6), (0, -0.5)), segment((0, 0.5), (0, 6))))

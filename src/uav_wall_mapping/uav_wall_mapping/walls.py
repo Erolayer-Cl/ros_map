@@ -35,11 +35,15 @@ El algoritmo, en orden:
 4. Cada punto se asigna a la arista más cercana y cada arista se prueba como
    pared plana. Las puntas de cada arista (`corner_trim`) no cuentan para la
    dispersión: ahí se cuelan celdas de la pared que dobla en la esquina.
+   Antes, cada arista larga se recorre en franjas (`_split_edge`): una pared
+   que llega en T (desvío corto, ≤ `junction_width`) no cuenta para la
+   planitud, y un desvío largo (escombros o un mueble contra una pared lisa)
+   corta la arista en tramos planos e irregulares.
 5. Aristas planas consecutivas casi alineadas se funden; aristas no planas
    consecutivas forman una sola pared irregular.
 6. Post-proceso global: se unen paredes planas colineales separadas por menos de
    `merge_gap` (huecos de lectura, no puertas), y todo lo que no es plano se
-   reagrupa con un radio mayor (`join_distance`): los fragmentos de una pared
+   reagrupa con un radio algo mayor (`join_distance`, 0.7 m; con 1 m se unían muebles separados): los fragmentos de una pared
    de escombros vuelven a ser una sola pared irregular, y lo compacto queda
    como obstáculo.
 """
@@ -443,6 +447,21 @@ class _Graph:
         return out
 
 
+def _runs(mask, value):
+    """Tramos [k, j) consecutivos de `mask` iguales a `value`."""
+    out, k = [], 0
+    while k < len(mask):
+        if mask[k] == value:
+            j = k
+            while j < len(mask) and mask[j] == value:
+                j += 1
+            out.append((k, j))
+            k = j
+        else:
+            k += 1
+    return out
+
+
 # ----------------------------------------------------------------------
 # Extractor
 # ----------------------------------------------------------------------
@@ -452,9 +471,10 @@ class WallExtractor:
                  min_cells=5, rdp_tolerance=0.3, flat_max_rms=0.08,
                  max_wall_thickness=0.8, flat_max_bow=0.06, min_flat_length=1.0,
                  min_wall_length=1.0, max_obstacle_extent=3.0, merge_angle_deg=12.0,
-                 merge_gap=0.6, join_distance=1.0, min_irregular_length=0.6,
+                 merge_gap=0.6, join_distance=0.7, min_irregular_length=0.6,
                  corner_trim=0.4, cover_radius=0.7, max_branches=40,
-                 min_voxels_3d=15, min_height_span_3d=0.8):
+                 min_voxels_3d=15, min_height_span_3d=0.8, split_tolerance=0.2,
+                 junction_width=0.8):
         self.resolution = float(resolution)
         self.spine_res = max(float(spine_resolution), self.resolution)
         self.link_distance = float(link_distance)
@@ -475,6 +495,8 @@ class WallExtractor:
         self.max_branches = int(max_branches)
         self.min_voxels_3d = int(min_voxels_3d)
         self.min_height_span_3d = float(min_height_span_3d)
+        self.split_tolerance = float(split_tolerance)
+        self.junction_width = float(junction_width)
         self._vox = None      # (N, 5): norte, este, altura, vista_n, vista_e
 
     # ------------------------------------------------------------------
@@ -549,10 +571,10 @@ class WallExtractor:
             for k, edge in enumerate(edges):
                 if edge[0] != poly_id:
                     continue
-                sub = pts4[owner == k]
-                flat, fit, plane = self._flat_check(sub)
-                infos.append({'edge': edge, 'points': sub, 'fit': fit, 'plane': plane,
-                              'flat': flat})
+                for a, b, sub in self._split_edge(pts4[owner == k], edge[1], edge[2]):
+                    flat, fit, plane = self._flat_check(sub)
+                    infos.append({'edge': (poly_id, a, b), 'points': sub, 'fit': fit,
+                                  'plane': plane, 'flat': flat})
             walls.extend(self._group_edges(infos))
 
         # Algo compacto que no es una sola pared plana (una caja vista de dos
@@ -561,6 +583,92 @@ class WallExtractor:
         if extent < self.max_obstacle_extent and not single_flat:
             return [self._obstacle(pts4)]
         return walls
+
+    def _split_edge(self, pts4, a, b):
+        """Parte una arista larga donde cambia el tipo: [(a', b', puntos), ...].
+
+        Se recorre la arista en franjas de `spine_resolution` y se mide cada una
+        contra la recta robusta (mediana de las franjas). Una franja "sucia" (el
+        90 % de sus puntos no cae a menos de `split_tolerance`) es:
+        - una **unión** si el tramo sucio es corto (≤ `junction_width`: otra pared
+          que llega en T, una esquina): sus puntos alejados no cuentan para la
+          planitud de esta pared (siguen en el mapa y en la evasión);
+        - un **cambio de tipo** si es más largo (escombros o un mueble pegado a
+          una pared lisa): la arista se corta ahí en tramos planos e irregulares.
+        Si las uniones se repiten (una pared dentada), no se ignoran: es la forma
+        de la pared, no algo que la cruza.
+        """
+        a = np.asarray(a, dtype=float)
+        b = np.asarray(b, dtype=float)
+        whole = [(a, b, pts4)]
+        length = float(np.linalg.norm(b - a))
+        if length < 2.0 * self.min_flat_length or len(pts4) < 8:
+            return whole
+        u = (b - a) / length
+        normal = np.array([-u[1], u[0]])
+        rel = pts4[:, :2] - a
+        t, r = rel @ u, rel @ normal
+        size = self.spine_res
+        idx, dirty, drop = self._junctions(t, r, length)
+        if dirty is None:
+            return whole
+
+        # Un tramo limpio más corto que una pared plana no se separa.
+        for k, j in _runs(dirty, False):
+            if (j - k) * size < self.min_flat_length and dirty.any():
+                dirty[k:j] = True
+        pieces = _runs(dirty, True) + _runs(dirty, False)
+        if len(pieces) == 1:
+            return [(a, b, pts4[~drop])] if drop.any() else whole
+        out = []
+        for k, j in sorted(pieces):
+            sel = (idx >= k) & (idx < j) & ~drop
+            if np.count_nonzero(sel):
+                t0, t1 = k * size, min(j * size, length)
+                out.append((a + u * t0, a + u * t1, pts4[sel]))
+        return out or whole
+
+    def _junctions(self, t, r, length):
+        """Franjas de una arista (posición `t`, desvío `r`) contra su recta robusta.
+
+        Devuelve (franja de cada punto, franjas sucias, puntos de uniones a
+        ignorar) o (None, None, None) si no hay datos para decidir. Ver
+        `_split_edge`.
+        """
+        size = self.spine_res
+        nbins = max(1, int(math.ceil(length / size)))
+        idx = np.clip(np.floor(t / size).astype(int), 0, nbins - 1)
+        tol = self.split_tolerance
+        centers, medians = [], []
+        for k in range(nbins):
+            sel = idx == k
+            if np.count_nonzero(sel) >= 2:
+                centers.append((k + 0.5) * size)
+                medians.append(float(np.median(r[sel])))
+        if len(medians) < 3:
+            return None, None, None
+        centers, medians = np.array(centers), np.array(medians)
+        keep = np.abs(medians - np.median(medians)) <= tol
+        if np.count_nonzero(keep) < 3:
+            return None, None, None
+        c1, c0 = np.polyfit(centers[keep], medians[keep], 1)
+        res = np.abs(r - (c0 + c1 * t))
+        dirty = np.zeros(nbins, dtype=bool)
+        for k in range(nbins):
+            sel = idx == k
+            if np.count_nonzero(sel):
+                dirty[k] = float(np.percentile(res[sel], 90)) > tol
+        # Uniones: tramos sucios cortos, si no son la forma de la pared.
+        short = [(k, j) for k, j in _runs(dirty, True) if (j - k) * size <= self.junction_width]
+        drop = np.zeros(len(t), dtype=bool)
+        for k, j in short:
+            drop |= (idx >= k) & (idx < j) & (res > tol)
+        if len(short) <= max(1, int(length / 3.0)) and np.count_nonzero(drop) <= 0.15 * len(t):
+            for k, j in short:
+                dirty[k:j] = False
+        else:
+            drop[:] = False
+        return idx, dirty, drop
 
     def _flat_check(self, pts4):
         """(¿es plana?, ajuste 2D, ajuste 3D o None)."""
@@ -599,7 +707,14 @@ class WallExtractor:
         t = rel @ fit.direction
         across = np.abs(rel @ fit.normal)
         trim = self.corner_trim if fit.length > 2 * self.corner_trim + 0.5 else 0.0
-        cand = cand[(t >= fit.t_min + trim) & (t <= fit.t_max - trim) & (across <= buffer)]
+        inside = (t >= fit.t_min + trim) & (t <= fit.t_max - trim) & (across <= buffer)
+        cand, t = cand[inside], t[inside]
+        if len(cand) >= self.min_voxels_3d and fit.length >= 2.0 * self.min_flat_length:
+            # Lo de una pared que llega en T no cuenta para la planitud de esta.
+            signed = (cand[:, :2] - fit.origin) @ fit.normal
+            _, _, drop = self._junctions(t - t.min(), signed, float(t.max() - t.min()) + 1e-6)
+            if drop is not None:
+                cand = cand[~drop]
         if len(cand) < self.min_voxels_3d:
             return None
         if float(cand[:, 2].max() - cand[:, 2].min()) < self.min_height_span_3d:

@@ -68,7 +68,10 @@ mision:
   area: [-2.5, -6.5, 16.5, 6.5]
   estrategia: frontier
 esperado:
-  paredes_planas_min: 4
+  # perímetro (4) + tabique (2) planos; los escombros, una irregular aparte
+  # (antes salía todo el muro oeste como una irregular de 18 m).
+  paredes_planas_min: 6
   paredes_irregulares_min: 1
+  paredes_irregulares_max: 2
   cobertura_min: 0.8
   estado_final: DONE

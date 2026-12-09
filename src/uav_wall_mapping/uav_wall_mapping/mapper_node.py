@@ -83,8 +83,9 @@ WALL_PARAMS = {
     'spine_resolution': 0.3, 'link_distance': 0.6, 'min_cells': 5, 'rdp_tolerance': 0.3,
     'flat_max_rms': 0.08, 'max_wall_thickness': 0.8, 'flat_max_bow': 0.06,
     'min_flat_length': 1.0, 'min_wall_length': 1.0, 'max_obstacle_extent': 3.0,
-    'merge_angle_deg': 12.0, 'merge_gap': 0.6, 'join_distance': 1.0,
+    'merge_angle_deg': 12.0, 'merge_gap': 0.6, 'join_distance': 0.7,
     'min_irregular_length': 0.6, 'corner_trim': 0.4,
+    'split_tolerance': 0.2, 'junction_width': 0.8,
 }
 
 
