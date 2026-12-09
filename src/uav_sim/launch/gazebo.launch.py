@@ -11,7 +11,7 @@ Normalmente se usa a través de `./sala.sh gazebo`, que pasa sala:=config/sala.y
 
 Argumentos:
 - escenario: el YAML del que salió el mundo (área y altura de la misión).
-- sensor: 'lidar' (x500_lidar3d, 360°) | 'camara' o 'depth' (x500_depth_vio = x500_depth de PX4 + odometría, cámara al frente).
+- sensor: 'ideal' (x500_ideal: cámara + flujo óptico + TF-Luna, el de docs/dron-minimo.md) | 'lidar' (x500_lidar3d, 360°) | 'camara' o 'depth' (x500_depth_vio = x500_depth de PX4 + odometría, cámara al frente).
 - auto: arrancar sola la misión del escenario.
 - panel_port: puerto del panel (0 = sin panel).
 - sala: config/sala.yaml (altura, velocidad, tamaño del dron, panel); el área es la del escenario.
@@ -34,6 +34,34 @@ SENSORS = {
     'depth': ('mapper_gazebo_depth.yaml', 'cámara de profundidad (x500_depth_vio)'),
 }
 SENSORS['camara'] = SENSORS['depth']
+SENSORS['ideal'] = ('mapper_gazebo_depth.yaml',
+                    'dron ideal: cámara de profundidad + flujo óptico + TF-Luna (x500_ideal)')
+# Instancia que crea PX4 SITL: <PX4_SIM_MODEL sin gz_>_<instancia>.
+IDEAL_MODEL = 'x500_ideal_0'
+
+
+def _ideal_sensors(world, sim_time):
+    """Puente de los sensores del dron ideal que no van a PX4 por su cuenta, y
+    el flujo óptico emulado (uav_sim/flow_sensor.py)."""
+    odom = f'/model/{IDEAL_MODEL}/odometry'
+    down = f'/world/{world}/model/{IDEAL_MODEL}/link/lidar_sensor_link/sensor/lidar/scan'
+    return [
+        Node(package='ros_gz_bridge', executable='parameter_bridge', name='gz_bridge_ideal',
+             output='screen', parameters=[sim_time],
+             arguments=[f'{odom}@nav_msgs/msg/Odometry[gz.msgs.Odometry',
+                        f'{down}@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+                        '/tfluna@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan'],
+             remappings=[(odom, '/gz/ideal/odometry'), (down, '/gz/ideal/range_down'),
+                         ('/tfluna', '/gz/tfluna/scan')]),
+        Node(package='uav_sim', executable='flow_sensor_sim', name='flow_sensor_sim',
+             output='screen',
+             parameters=[dict(sim_time, odom_topic='/gz/ideal/odometry',
+                              range_topic='/gz/ideal/range_down')]),
+    ]
+
+
+POSITION_LABELS = {'vision': 'visión (pose de Gazebo, como VIO)', 'flujo': 'flujo óptico + telémetro',
+                   'gps': 'GPS simulado'}
 
 
 def _setup(context):
@@ -61,6 +89,11 @@ def _setup(context):
         mapper_node(config, sim_time),
         mission_node(dict(overrides, **sim_time), kind if auto else ''),
     ]
+    if sensor == 'ideal':
+        from uav_sim.gazebo_world import world_name_for
+        actions.extend(_ideal_sensors(world_name_for(scenario), sim_time))
+    panel_extra['info.position'] = POSITION_LABELS.get(
+        LaunchConfiguration('posicion').perform(context), '')
     panel = dashboard_node(port, 'Gazebo + PX4 SITL', scenario, sensor_label, overrides, panel_extra)
     if panel is not None:
         actions.append(panel)
@@ -71,7 +104,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('escenario', default_value='15_casa_cerrada',
                               description='escenario de src/uav_sim/scenarios (el mundo .sdf sale de acá)'),
-        DeclareLaunchArgument('sensor', default_value='lidar', description="'lidar' | 'camara'"),
+        DeclareLaunchArgument('sensor', default_value='lidar', description="'ideal' | 'lidar' | 'camara'"),
+        DeclareLaunchArgument('posicion', default_value='',
+                              description="fuente de posición de PX4 (sólo para mostrar): vision | flujo | gps"),
         DeclareLaunchArgument('mision', default_value='',
                               description="'mapeo' | 'waypoints' (vacío = el del escenario)"),
         DeclareLaunchArgument('auto', default_value='false',

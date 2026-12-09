@@ -119,6 +119,33 @@ def walls_from_mapper(walls):
     return out
 
 
+def position_source(flags):
+    """(texto, nivel) de la fuente de posición horizontal del EKF de PX4.
+
+    `flags`: dict con los campos de `estimator_status_flags` (cs_*). Nivel:
+    'ok' (visión o flujo óptico: lo que sirve en interiores), 'warn' (GPS:
+    adentro deriva y el plano sale torcido) o 'bad' (sin fuente: navegación a
+    ciegas por inercia).
+    """
+    used = []
+    if flags.get('cs_ev_pos') or flags.get('cs_ev_vel'):
+        used.append('visión')
+    if flags.get('cs_opt_flow'):
+        used.append('flujo óptico')
+    if flags.get('cs_gnss_pos') or flags.get('cs_gnss_vel') or flags.get('cs_gps'):
+        used.append('GPS')
+    if not used and 'cs_in_air' in flags and not flags['cs_in_air']:
+        # En tierra PX4 no fusiona el flujo óptico (empieza al despegar).
+        return 'posición: todavía ninguna (en tierra)', 'warn'
+    if not used or flags.get('cs_inertial_dead_reckoning'):
+        return 'posición: NINGUNA (a ciegas)', 'bad'
+    level = 'warn' if used == ['GPS'] else 'ok'
+    text = 'posición: ' + ' + '.join(used)
+    if level == 'warn':
+        text += ' (adentro deriva)'
+    return text, level
+
+
 class DashboardState:
     """Lo último que se sabe del dron y del mapa. Thread-safe."""
 
@@ -139,6 +166,8 @@ class DashboardState:
         self._sectors = None
         self._events = []
         self._info = {}
+        self._position = None
+        self._position_stamp = None
 
     # ---------------- entradas ----------------
     def set_info(self, **info):
@@ -198,6 +227,16 @@ class DashboardState:
                 self._trail.append((_num(north, 2), _num(east, 2)))
                 if len(self._trail) > TRAIL_MAX:
                     del self._trail[:len(self._trail) - TRAIL_MAX]
+
+    def update_position_source(self, flags):
+        """Banderas del EKF de PX4 (`estimator_status_flags`, como dict)."""
+        text, level = position_source(flags)
+        with self._lock:
+            previous = self._position['text'] if self._position else None
+            self._position = {'text': text, 'level': level}
+            self._position_stamp = self._clock()
+            if text != previous:
+                self._event(text)
 
     def update_path(self, points_ne):
         with self._lock:
@@ -260,6 +299,8 @@ class DashboardState:
                 'status_age': self._age(self._status_stamp, now),
                 'pose': dict(self._pose) if self._pose else None,
                 'pose_age': self._age(self._pose_stamp, now),
+                'position': dict(self._position) if self._position else None,
+                'position_age': self._age(self._position_stamp, now),
                 'path': list(self._path),
                 'trail': list(self._trail),
                 'sectors': sectors,

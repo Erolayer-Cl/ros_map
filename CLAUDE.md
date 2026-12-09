@@ -72,7 +72,7 @@ TODOS=1 ./run_tests.sh    # los 16 escenarios (~3 min)
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m uav_sim.closed_loop --escenario 06_habitacion -v
 ```
 
-Uso: `config/sala.yaml` + `./sala.sh gazebo|falso|dron|parar|revisar`
+Uso: `config/sala.yaml` + `./sala.sh sitl|falso|dron|parar|revisar` (`gazebo` = `sitl`)
 (`uav_mission/sala.py` lo valida y traduce; en simulación el escenario manda en
 área, altura y sus `parametros`). Panel HTTPS autofirmado en 8443.
 Con ROS: `colcon build --symlink-install`, `./launch_fake_sim.sh <escenario>`.
@@ -119,6 +119,13 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   el EKF deriva 0.1–0.3 m y las paredes salen todas irregulares: por eso
   `POSICION=vision` (odometría de Gazebo como visión externa) es el default.
 
+- SITL `ideal` (`x500_ideal`, `POSICION=flujo`): el flujo óptico lo emula
+  `flow_sensor_sim` (el plugin de PX4 necesita OpenCV). Sin GPS no hay brújula
+  simulada y el rumbo 0 del EKF es el del despegue: el dron aparece mirando al
+  norte del escenario (`PX4_GZ_MODEL_POSE` yaw 90° ENU); mirando al este el
+  plano salía girado y la misión cortaba al 29 %. El modelo no lleva la RGB de
+  1080p de la OAK-D (con llvmpipe la nube bajaba a 2 Hz). PX4 guarda los
+  parámetros entre corridas: cada `POSICION` parte de `EKF_DEFAULTS`.
 - Objetos bajos (caso 16): la grilla guarda la altura de lo visto (`top`) y un
   rayo que pasó > `pass_over_margin` por encima no vacía la celda; la altura
   del rayo es la del canal MÁS BAJO que llegó a esa superficie (con otra quedaba
@@ -221,7 +228,11 @@ Estado:
   completo con lidar (5 planas, 87 %) y con cámara (3 planas, 83 %).
   `16_casa_obstaculos` (casa amueblada): DONE en offline y en Gazebo (89 %,
   despeje 0.52 m). QA ahora 62/65, 0 choques.
-- Pendiente: probar en Unreal y en vuelo.
+- Plan SITL/HITL (docs/plan-sitl-hitl.md): fase A (paredes cortadas en
+  esquinas) y B (`./sala.sh sitl` con el dron ideal, flujo óptico, aviso de
+  fuente de posición en el panel) hechas. Con flujo: 84-85 % pero paredes
+  irregulares por deriva. Siguen C (estéreo real + TF-Luna al mapper), D (HITL).
+- Pendiente: probar en vuelo.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre
   fronteras en QA 9c) está en docs/evasion-entornos-reales.md §4.

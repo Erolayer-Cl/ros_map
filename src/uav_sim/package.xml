@@ -15,6 +15,7 @@
   <!-- gazebo.launch.py usa ros_gz_bridge de Gazebo Harmonic: en Humble viene de
        packages.osrfoundation.org (ros-humble-ros-gzharmonic), no de rosdep. -->
   <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
   <depend>visualization_msgs</depend>
   <depend>geometry_msgs</depend>
   <exec_depend>python3-numpy</exec_depend>

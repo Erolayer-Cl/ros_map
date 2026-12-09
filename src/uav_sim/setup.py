@@ -20,6 +20,8 @@ setup(
          glob('gazebo/models/x500_lidar3d/*')),
         (os.path.join('share', package_name, 'gazebo', 'models', 'x500_depth_vio'),
          glob('gazebo/models/x500_depth_vio/*')),
+        (os.path.join('share', package_name, 'gazebo', 'models', 'x500_ideal'),
+         glob('gazebo/models/x500_ideal/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -34,6 +36,7 @@ setup(
             'sim_offline = uav_sim.closed_loop:main',
             'spawn_scenario = uav_sim.spawn_unreal:main',
             'scenario_to_sdf = uav_sim.gazebo_world:main',
+            'flow_sensor_sim = uav_sim.flow_sensor_node:main',
         ],
     },
 )

@@ -39,7 +39,7 @@ del dron, panel, sensor) y se maneja con un solo comando:
 
 ```sh
 ./sala.sh revisar   # revisa config/sala.yaml
-./sala.sh gazebo    # simulación: el dron despega, explora, mapea, vuelve y aterriza solo
+./sala.sh sitl      # simulación: el dron despega, explora, mapea, vuelve y aterriza solo
 ./sala.sh falso     # lo mismo sin Gazebo (sólo ROS 2)
 ./sala.sh dron      # en la Jetson del dron real (espera "Mapear sala" en el panel)
 ./sala.sh parar

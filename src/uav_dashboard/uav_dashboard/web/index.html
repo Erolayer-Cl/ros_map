@@ -79,6 +79,7 @@
   <span class="spacer"></span>
   <span class="badge" id="link">sin conexión</span>
   <span class="badge" id="sensor" title="datos de obstáculos">sensor —</span>
+  <span class="badge" id="posbadge" title="de dónde saca PX4 la posición">posición —</span>
   <span class="badge" id="statebadge">—</span>
 </header>
 <main>
@@ -364,6 +365,10 @@ function render() {
   if (!sens) badge($("sensor"), "sensor —", "");
   else if (sens.age !== null && sens.age < 1) badge($("sensor"), "sensor OK", "ok");
   else badge($("sensor"), `sensor viejo ${fmt(sens.age, " s")}`, "bad");
+  const pos = S.position;
+  if (pos && S.position_age !== null && S.position_age < 3) badge($("posbadge"), pos.text, pos.level);
+  else if (pos) badge($("posbadge"), "posición: sin datos de PX4", "bad");
+  else badge($("posbadge"), i.position ? "posición: " + i.position : "posición —", "");
   // órdenes
   for (const b of document.querySelectorAll("#cmds button")) b.disabled = !S.commands_enabled;
   $("cmdnote").textContent = S.commands_enabled ? "" : "Panel en sólo lectura (allow_commands: false).";

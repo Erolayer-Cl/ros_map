@@ -32,7 +32,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
 
-from px4_msgs.msg import VehicleAttitude, VehicleLocalPosition
+from px4_msgs.msg import EstimatorStatusFlags, VehicleAttitude, VehicleLocalPosition
 from uav_map_msgs.msg import MissionStatus, ObstacleSectors, WallArray
 
 from uav_dashboard.certs import DEFAULT_DIR as DEFAULT_CERT_DIR, ensure_certificate
@@ -76,13 +76,15 @@ class DashboardNode(GuardedNodeMixin, Node):
         d('info.source', 'ROS 2')
         d('info.scenario', '')
         d('info.sensor', '')
+        d('info.position', '')       # fuente de posición prevista (se ve hasta que lleguen las banderas de PX4)
+        d('px4.estimator_flags_topic', '/fmu/out/estimator_status_flags')
         d('info.area', [0.0])        # [n0, e0, n1, e1] relativos al despegue ([0.0] = no dibujar)
         p = lambda name: self.get_parameter(name).value  # noqa: E731
 
         self.state = DashboardState()
         area = [float(v) for v in p('info.area')]
         self.state.set_info(source=p('info.source'), scenario=p('info.scenario') or None,
-                            sensor=p('info.sensor') or None,
+                            sensor=p('info.sensor') or None, position=p('info.position') or None,
                             area=area if len(area) == 4 else None)
         self._yaw = None
         self._armed = None
@@ -97,6 +99,8 @@ class DashboardNode(GuardedNodeMixin, Node):
         self.create_subscription(ObstacleSectors, '/obstacles/sectors', self._on_sectors, SECTORS_QOS,
                                  callback_group=inputs)
         self.create_subscription(VehicleLocalPosition, p('px4.local_position_topic'), self._on_position,
+                                 PX4_QOS, callback_group=inputs)
+        self.create_subscription(EstimatorStatusFlags, p('px4.estimator_flags_topic'), self._on_flags,
                                  PX4_QOS, callback_group=inputs)
         self.create_subscription(VehicleAttitude, p('px4.attitude_topic'), self._on_attitude, PX4_QOS,
                                  callback_group=inputs)
@@ -161,6 +165,12 @@ class DashboardNode(GuardedNodeMixin, Node):
         yaw = self._yaw if self._yaw is not None else (
             float(msg.heading) if math.isfinite(float(msg.heading)) else None)
         self.state.update_pose(float(msg.x), float(msg.y), float(msg.z), yaw)
+
+    def _on_flags(self, msg):
+        self.state.update_position_source(
+            {name: bool(getattr(msg, name)) for name in
+             ('cs_ev_pos', 'cs_ev_vel', 'cs_opt_flow', 'cs_gnss_pos', 'cs_gnss_vel',
+              'cs_inertial_dead_reckoning', 'cs_in_air')})
 
     def _on_attitude(self, msg):
         yaw = yaw_from_px4_q(msg.q)

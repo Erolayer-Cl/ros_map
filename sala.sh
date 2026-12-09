@@ -1,14 +1,15 @@
 #!/bin/bash
 # Un solo comando para mapear una sala. Todo se configura en config/sala.yaml.
 #
-#   ./sala.sh gazebo       simulación completa (Gazebo + PX4 SITL); el dron despega y mapea solo
+#   ./sala.sh sitl         simulación completa (Gazebo + PX4 SITL); el dron despega y mapea solo
+#                          (gazebo = sitl, nombre viejo)
 #   ./sala.sh falso        simulación liviana sin Gazebo (PX4 y sensor falsos, sólo ROS 2)
 #   ./sala.sh dron         en la Jetson del dron real: agente uXRCE-DDS por serie + stack + panel
 #   ./sala.sh parar        corta todo (la misión aterriza primero)
 #   ./sala.sh revisar      revisa config/sala.yaml sin volar
 #   ./sala.sh certificado  crea (o muestra) el certificado HTTPS del panel
 #
-# Otro archivo: SALA=/ruta/otra_sala.yaml ./sala.sh gazebo
+# Otro archivo: SALA=/ruta/otra_sala.yaml ./sala.sh sitl
 # Variables: ROS_SETUP, INSTALL_DIR (install/ del workspace), PX4_DIR, LOG_DIR.
 # El panel queda en https://<ip>:8443/ (puerto en sala.yaml). El navegador avisa
 # la primera vez porque el certificado es autofirmado: "Avanzado" -> "Continuar".
@@ -54,15 +55,15 @@ case "${1:-}" in
     revisar
     ;;
 
-  gazebo)
+  sitl|gazebo)
     revisar >/dev/null
     ros_listo
     aviso_panel
     ventana=$(valor simulacion.ventana)
     auto=$(valor simulacion.arranque_automatico)
     export SALA
-    ESCENARIO=$(valor simulacion.escenario) SENSOR=$(valor simulacion.sensor) \
-    POSICION=$(valor simulacion.posicion) PANEL_PORT=$(valor panel.puerto) \
+    ESCENARIO=$(valor simulacion.escenario) SENSOR=$(valor simulacion.dron) \
+    POSICION=$(valor simulacion.posicion_efectiva) PANEL_PORT=$(valor panel.puerto) \
     HEADLESS=$([ "$ventana" = "true" ] && echo 0 || echo 1) \
     AUTO=$([ "$auto" = "true" ] && echo 1 || echo 0) \
       exec "$DIR/launch_sim_gazebo.sh"
@@ -125,7 +126,7 @@ case "${1:-}" in
     ;;
 
   *)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

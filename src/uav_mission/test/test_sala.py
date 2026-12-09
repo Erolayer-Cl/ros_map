@@ -46,6 +46,23 @@ class SalaTest(unittest.TestCase):
         self.assertIn('despegue', probs)
         self.assertIn('dron.sensor', probs)
 
+    def test_dron_simulado_y_fuente_de_posicion(self):
+        cfg = sala.load(None)
+        self.assertEqual(cfg['simulacion']['dron'], 'ideal')
+        self.assertEqual(sala.get_value(cfg, 'simulacion.posicion_efectiva'), 'flujo')
+        self.assertEqual(sala.mapper_profile(cfg, 'sim')[0], 'mapper_gazebo_depth.yaml')
+        cfg = sala.load(_write('simulacion:\n  dron: lidar\n'))
+        self.assertEqual(sala.sim_position(cfg), 'vision')
+        cfg = sala.load(_write('simulacion:\n  dron: lidar\n  posicion: gps\n'))
+        self.assertEqual(sala.sim_position(cfg), 'gps')
+        # El flujo óptico sólo lo lleva el dron ideal.
+        cfg = sala.load(_write('simulacion:\n  dron: camara\n  posicion: flujo\n'))
+        self.assertTrue(any('flujo' in p for p in sala.problems(cfg)))
+        # Nombre viejo de la clave: sigue andando.
+        cfg = sala.load(_write('simulacion:\n  sensor: camara\n'))
+        self.assertEqual(sala.problems(cfg), [])
+        self.assertEqual(cfg['simulacion']['dron'], 'camara')
+
     def test_otro_tamanio_de_dron_sigue_siendo_valido(self):
         for radius, margin in ((0.25, 0.2), (0.45, 0.1), (0.8, 0.5)):
             cfg = sala.load(_write(f'seguridad:\n  radio_dron: {radius}\n  margen: {margin}\n'))

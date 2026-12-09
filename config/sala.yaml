@@ -1,6 +1,6 @@
 # Lo único que hay que tocar para mapear una sala.
 #
-#   ./sala.sh gazebo      simulación (Gazebo + PX4 SITL), el dron mapea solo
+#   ./sala.sh sitl        simulación (Gazebo + PX4 SITL), el dron mapea solo
 #   ./sala.sh falso       simulación liviana sin Gazebo (sólo ROS 2)
 #   ./sala.sh dron        en la Jetson del dron real
 #   ./sala.sh parar       corta todo (aterriza primero)
@@ -31,8 +31,11 @@ panel:
 
 simulacion:
   escenario: 15_casa_cerrada   # src/uav_sim/scenarios (16_casa_obstaculos: amueblada)
-  sensor: lidar                # lidar | camara (como la frontal del dron real)
-  posicion: vision             # vision (como VIO/flujo óptico) | gps
+  # ideal: el dron propuesto para el real (cámara de profundidad al frente,
+  #        TF-Luna, flujo óptico + telémetro abajo, sin GPS; docs/plan-sitl-hitl.md)
+  # lidar: lidar 3D (referencia, mapa más limpio) | camara: sólo profundidad
+  dron: ideal
+  posicion: auto               # auto (flujo con ideal, visión con los demás) | vision | flujo | gps
   ventana: true                # false = Gazebo sin ventana
   arranque_automatico: true    # despega y mapea solo; false = esperar "Mapear sala"
 

@@ -34,8 +34,8 @@ DEFAULTS = {
     },
     'simulacion': {
         'escenario': '15_casa_cerrada',
-        'sensor': 'lidar',
-        'posicion': 'vision',
+        'dron': 'ideal',
+        'posicion': 'auto',
         'ventana': True,
         'arranque_automatico': True,
     },
@@ -48,6 +48,8 @@ DEFAULTS = {
 
 # Perfil del mapper por sensor. Gazebo: el modelo de PX4 que lo lleva.
 SIM_SENSORS = {
+    'ideal': ('mapper_gazebo_depth.yaml',
+              'dron ideal: cámara de profundidad + TF-Luna + flujo óptico (x500_ideal)'),
     'lidar': ('mapper_gazebo_lidar.yaml', 'lidar 3D (x500_lidar3d)'),
     'camara': ('mapper_gazebo_depth.yaml', 'cámara de profundidad (x500_depth_vio)'),
 }
@@ -56,7 +58,8 @@ DRONE_SENSORS = {
     'realsense': ('mapper_realsense.yaml', 'cámara de profundidad activa (RealSense/OAK-D/Orbbec)'),
     'mid360': ('mapper_mid360.yaml', 'lidar Livox Mid-360'),
 }
-POSITIONS = ('vision', 'gps')
+# auto: flujo óptico con el dron ideal (como el real), visión con los demás.
+POSITIONS = ('auto', 'vision', 'flujo', 'gps')
 
 
 def _merge(base, user):
@@ -77,6 +80,10 @@ def load(path=None):
             user = yaml.safe_load(f) or {}
         if not isinstance(user, dict):
             raise ValueError(f'{path}: tiene que ser un diccionario YAML')
+        sim = user.get('simulacion')
+        # Nombre viejo (antes de la fase B): simulacion.sensor = simulacion.dron.
+        if isinstance(sim, dict) and 'sensor' in sim and 'dron' not in sim:
+            sim['dron'] = sim.pop('sensor')
     return _merge(DEFAULTS, user)
 
 
@@ -122,10 +129,14 @@ def problems(cfg):
             out.append(f'{name}: tiene que ser true o false')
     if not isinstance(p.get('token'), str):
         out.append('panel.token: tiene que ser texto (vacío = se genera solo)')
-    if cfg['simulacion'].get('sensor') not in SIM_SENSORS:
-        out.append(f"simulacion.sensor: {' | '.join(SIM_SENSORS)}")
+    if cfg['simulacion'].get('dron') not in SIM_SENSORS:
+        out.append(f"simulacion.dron: {' | '.join(SIM_SENSORS)}")
     if cfg['simulacion'].get('posicion') not in POSITIONS:
         out.append(f"simulacion.posicion: {' | '.join(POSITIONS)}")
+    elif (cfg['simulacion']['posicion'] == 'flujo'
+          and cfg['simulacion'].get('dron') != 'ideal'):
+        out.append('simulacion.posicion: flujo sólo con simulacion.dron: ideal '
+                   '(es el único que lleva sensor de flujo)')
     if cfg['dron'].get('sensor') not in DRONE_SENSORS:
         out.append(f"dron.sensor: {' | '.join(DRONE_SENSORS)}")
     if not isinstance(cfg['simulacion'].get('escenario'), str):
@@ -137,7 +148,19 @@ def mapper_profile(cfg, mode):
     """(archivo de config del mapper, descripción del sensor) para el modo."""
     if mode == 'dron':
         return DRONE_SENSORS[cfg['dron']['sensor']]
-    return SIM_SENSORS[cfg['simulacion']['sensor']]
+    return SIM_SENSORS[cfg['simulacion']['dron']]
+
+
+def sim_position(cfg):
+    """Fuente de posición de PX4 en SITL, con 'auto' resuelto."""
+    sim = cfg['simulacion']
+    if sim['posicion'] != 'auto':
+        return sim['posicion']
+    return 'flujo' if sim['dron'] == 'ideal' else 'vision'
+
+
+# Valores calculados que sala.sh también puede pedir con --valor.
+DERIVED = {'simulacion.posicion_efectiva': sim_position}
 
 
 def mission_params(cfg, area=None):
@@ -174,6 +197,8 @@ def panel_params(cfg):
 
 
 def get_value(cfg, dotted):
+    if dotted in DERIVED:
+        return DERIVED[dotted](cfg)
     value = cfg
     for part in dotted.split('.'):
         value = value[part]

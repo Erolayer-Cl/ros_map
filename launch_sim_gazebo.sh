@@ -4,11 +4,13 @@
 # Normalmente se usa `./sala.sh gazebo`, que lee config/sala.yaml y llama a esto.
 #
 #   ./launch_sim_gazebo.sh                         # casa cerrada, dron con lidar 3D
-#   SENSOR=depth ./launch_sim_gazebo.sh            # x500_depth: cámara de profundidad al frente
+#   SENSOR=ideal ./launch_sim_gazebo.sh            # el dron recomendado: cámara + flujo óptico + TF-Luna
+#   SENSOR=camara ./launch_sim_gazebo.sh           # x500_depth: cámara de profundidad al frente
 #   ESCENARIO=06_habitacion ./launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
 #   HEADLESS=1 ./launch_sim_gazebo.sh              # sin ventana de Gazebo (sólo servidor)
 #   AUTO=1 ./launch_sim_gazebo.sh                  # la misión de mapeo arranca sola
-#   POSICION=gps ./launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión)
+#   POSICION=gps ./launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión;
+#                                                  # con SENSOR=ideal, flujo óptico)
 #
 # Después: abrir https://localhost:8443/ y apretar "Mapear sala" (o
 # `ros2 service call /mission/map std_srvs/srv/Trigger`). Ctrl-C para todo.
@@ -42,7 +44,8 @@ INSTALL_DIR="${INSTALL_DIR:-$SCRIPT_DIR/install}"
 case "$SENSOR" in
   lidar) MODEL=x500_lidar3d; AIRFRAME=4001 ;;   # 4001 = gz_x500 (mismo dron, otro modelo)
   depth|camara) MODEL=x500_depth_vio; AIRFRAME=4002 ;; # 4002 = gz_x500_depth (+ odometría)
-  *) echo "❌ SENSOR=$SENSOR: tiene que ser lidar o camara"; exit 1 ;;
+  ideal) MODEL=x500_ideal; AIRFRAME=4001 ;;            # docs/dron-minimo.md
+  *) echo "❌ SENSOR=$SENSOR: tiene que ser ideal, lidar o camara"; exit 1 ;;
 esac
 
 # Fuente de posición del EKF de PX4.
@@ -52,13 +55,27 @@ esac
 #   gps: GPS + magnetómetro simulados, como al aire libre. Ojo: la posición del
 #     EKF deriva ~0.1-0.3 m y el rumbo un par de grados, y con eso las paredes
 #     del mapa salen gruesas y se clasifican irregulares (probado: 0 planas).
-POSICION="${POSICION:-vision}"
+#   flujo: flujo óptico + telémetro hacia abajo (como un ARK Flow), sin GPS ni
+#     visión: lo que tendría el dron recomendado. Sólo con SENSOR=ideal (el
+#     flujo lo emula uav_sim/flow_sensor.py, ver x500_ideal/model.sdf).
+if [ "$SENSOR" = "ideal" ]; then POSICION="${POSICION:-flujo}"; else POSICION="${POSICION:-vision}"; fi
+# PX4 guarda los parámetros en parameters.bson entre corridas: cada modo parte
+# de los defaults de PX4 (si no, después de una corrida con flujo la de visión
+# queda sin odometría ni GPS). En `env` la última asignación gana.
+EKF_DEFAULTS=(PX4_PARAM_SYS_HAS_GPS=1 PX4_PARAM_SIM_GPS_USED=10 PX4_PARAM_SIM_GZ_EN_ODOM=1
+              PX4_PARAM_EKF2_GPS_CTRL=7 PX4_PARAM_EKF2_EV_CTRL=0 PX4_PARAM_EKF2_HGT_REF=1
+              PX4_PARAM_EKF2_MAG_TYPE=0 PX4_PARAM_EKF2_OF_CTRL=1 PX4_PARAM_EKF2_RNG_CTRL=1)
 case "$POSICION" in
   vision) EKF_PARAMS=(PX4_PARAM_EKF2_EV_CTRL=15 PX4_PARAM_EKF2_GPS_CTRL=0
                       PX4_PARAM_EKF2_HGT_REF=3 PX4_PARAM_EKF2_MAG_TYPE=5
                       PX4_PARAM_EKF2_EV_DELAY=0) ;;
+  flujo)
+    [ "$SENSOR" = "ideal" ] || { echo "❌ POSICION=flujo necesita SENSOR=ideal"; exit 1; }
+    EKF_PARAMS=(PX4_PARAM_SYS_HAS_GPS=0 PX4_PARAM_SIM_GPS_USED=0 PX4_PARAM_EKF2_GPS_CTRL=0
+                PX4_PARAM_EKF2_EV_CTRL=0 PX4_PARAM_SIM_GZ_EN_ODOM=0 PX4_PARAM_EKF2_OF_CTRL=1
+                PX4_PARAM_EKF2_RNG_CTRL=1 PX4_PARAM_EKF2_HGT_REF=0) ;;
   gps) EKF_PARAMS=() ;;
-  *) echo "❌ POSICION=$POSICION: tiene que ser vision o gps"; exit 1 ;;
+  *) echo "❌ POSICION=$POSICION: tiene que ser vision, flujo o gps"; exit 1 ;;
 esac
 
 # --- entorno ---
@@ -122,11 +139,18 @@ PIDS+=($!)
 # /clock (los nodos usan use_sim_time). Con 1 los pasa al reloj del sistema y
 # el mapa sale corrido al girar (probado).
 # Sin RC en simulación: que no haga failsafe por eso (como en settings.json de AirSim).
+# El dron aparece mirando al norte del escenario (yaw ENU = 90°): los escenarios
+# y sala.yaml dicen "norte = hacia donde mira el dron al despegar". Sin brújula
+# (flujo óptico, como el dron real en interiores) el EKF toma ese rumbo como 0;
+# mirando al este (el default de PX4) el plano salía girado 90° y la misión
+# daba por terminada el área con 29 % mapeado.
 (
+
   cd "$PX4_DIR"
   PX4_SYS_AUTOSTART=$AIRFRAME PX4_SIM_MODEL="gz_$MODEL" PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$WORLD" \
+  PX4_GZ_MODEL_POSE="${PX4_GZ_MODEL_POSE:-0,0,0,0,0,1.5708}" \
   PX4_PARAM_COM_RCL_EXCEPT=4 PX4_PARAM_NAV_RCL_ACT=0 PX4_PARAM_UXRCE_DDS_SYNCT=0 \
-    exec env "${EKF_PARAMS[@]}" "$PX4_BIN" -d > "$LOG_DIR/px4.log" 2>&1
+    exec env "${EKF_DEFAULTS[@]}" ${EKF_PARAMS[@]+"${EKF_PARAMS[@]}"} "$PX4_BIN" -d > "$LOG_DIR/px4.log" 2>&1
 ) &
 PIDS+=($!)
 echo -n "⏳ Esperando a PX4 (EKF con posición)"
@@ -147,7 +171,7 @@ ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1 \
 AUTO_ARG=false; [ "${AUTO:-0}" = "1" ] && AUTO_ARG=true
 echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en https://localhost:$PANEL_PORT/"
 ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
-  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" sala:="$SALA" 2>&1 | tee "$LOG_DIR/ros.log" &
+  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" sala:="$SALA" posicion:="$POSICION" 2>&1 | tee "$LOG_DIR/ros.log" &
 PIDS+=($!)
 echo "📋 Logs en $LOG_DIR (gazebo.log, px4.log, agent.log, ros.log). Ctrl-C para cerrar todo."
 wait

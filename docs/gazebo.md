@@ -51,14 +51,15 @@ cd ~/Workspace/UAV_lab/Code/ros_map && colcon build && source install/setup.bash
 
 ```bash
 ./launch_sim_gazebo.sh                          # casa cerrada, dron con lidar 3D
-./sala.sh gazebo   # o directamente este script; abrir https://localhost:8443/ -> "Mapear sala"
+./sala.sh sitl     # o directamente este script; abrir https://localhost:8443/ -> "Mapear sala"
 ```
 
 | Variable | Valor por defecto | Para qué |
 |---|---|---|
 | `ESCENARIO` | `15_casa_cerrada` | cualquier YAML de `src/uav_sim/scenarios` (se convierte a `.sdf`) |
-| `SENSOR` | `lidar` | `lidar` = `x500_lidar3d` (360°); `depth` = `x500_depth_vio` (el `x500_depth` de PX4: cámara al frente, como el dron real) |
-| `POSICION` | `vision` | de dónde saca posición el EKF de PX4: `vision` = pose de Gazebo como visión externa (sin GPS ni brújula, como en un interior); `gps` = GPS + magnetómetro simulados (ver §5) |
+| `SENSOR` | `lidar` | `ideal` = `x500_ideal` (el dron propuesto: cámara de profundidad + TF-Luna + flujo óptico, §5.1); `lidar` = `x500_lidar3d` (360°); `camara`/`depth` = `x500_depth_vio` (el `x500_depth` de PX4: cámara al frente) |
+| `POSICION` | `vision` (`flujo` con `ideal`) | de dónde saca posición el EKF de PX4: `vision` = pose de Gazebo como visión externa (sin GPS ni brújula, como en un interior); `flujo` = flujo óptico + telémetro abajo, sin GPS, visión ni brújula (sólo `ideal`); `gps` = GPS + magnetómetro simulados (ver §5) |
+| `PX4_GZ_MODEL_POSE` | `0,0,0,0,0,1.5708` | dónde aparece el dron: mirando al norte del escenario (sin brújula, ese rumbo es el 0 del EKF) |
 | `HEADLESS` | `0` | `1` = Gazebo sin ventana |
 | `AUTO` | `0` | `1` = la misión de mapeo arranca sola |
 | `PANEL_PORT` | `8443` | puerto del panel |
@@ -174,6 +175,7 @@ python3 -m uav_sim.gazebo_world --escenario 15_casa_cerrada -o src/uav_sim/gazeb
 |---|---|---|---|
 | `lidar` | `x500_lidar3d` (este repo): `x500` + `gpu_lidar` 360 × 16 canales, −7°..+52°, 10 Hz, 0.15 m arriba | gz `/lidar/points` → `/gz/lidar/points` | `mapper_gazebo_lidar.yaml` |
 | `depth` | `x500_depth_vio` = `x500_depth` de PX4 (OAK-D Lite al frente, 73°) + odometría | gz `/depth_camera/points` → `/gz/depth_camera/points` | `mapper_gazebo_depth.yaml` |
+| `ideal` | `x500_ideal` (este repo) = `x500_depth` + telémetro abajo + TF-Luna al frente + odometría (§5.1) | igual que `depth` | `mapper_gazebo_depth.yaml` |
 
 Verificado con Gazebo Harmonic (gz-sim 8.10, render por software llvmpipe):
 
@@ -181,7 +183,8 @@ Verificado con Gazebo Harmonic (gz-sim 8.10, render por software llvmpipe):
   y izquierda, z arriba). Ojo: la cámara de profundidad de Gazebo **no** usa el
   marco óptico como una RealSense real; por eso `mapper_gazebo_depth.yaml`
   tiene `axes: ['flu']` y `mapper_realsense.yaml` `['optical']`.
-- Con el dron quieto en el despegue de `casa_cerrada`, mirando al este, una sola
+- Con el dron quieto en el despegue de `casa_cerrada`, mirando al este (antes
+  de la fase B; ahora aparece mirando al norte), una sola
   nube del lidar pasada por `WallMapper` da las paredes donde están: sur en
   n = −1.88 (cara de la pared de n = −2 y 0.25 de espesor), este en e = 5.92,
   oeste en e = −5.92 y el tabique en n = 6.9. Con un error de signo en el
@@ -212,6 +215,57 @@ Verificado con Gazebo Harmonic (gz-sim 8.10, render por software llvmpipe):
 Montajes (FRD, metros) en las configs: lidar `(0, 0, -0.15)`; cámara
 `(0.132, 0, -0.261)` (la OAK-D en `(.12, .03, .242)` del `x500_depth` más el
 sensor de profundidad dentro de ella).
+
+### 5.1 El dron ideal (`SENSOR=ideal`, `simulacion.dron: ideal`)
+
+El dron propuesto en [dron-minimo.md](dron-minimo.md), para decidir la compra
+antes de comprar. Modelo `x500_ideal` (`src/uav_sim/gazebo/models/`):
+
+- `x500_depth` de PX4: cámara de profundidad al frente (73°), la misma nube y
+  el mismo perfil del mapper que `SENSOR=camara`.
+- **Telémetro hacia abajo**: `gpu_lidar` de un rayo en el link
+  `lidar_sensor_link`, sensor `lidar`. Son los nombres que lee el `gz_bridge`
+  de PX4, así que llega solo a `distance_sensor` (orientación hacia abajo).
+- **TF-Luna al frente** (0.2–8 m, 50 Hz) → `/gz/tfluna/scan`. Todavía no entra
+  al mapper (fase C).
+- **Flujo óptico emulado**: el plugin `optical_flow` de PX4 necesita OpenCV y no
+  siempre compila. `flow_sensor_sim` (`uav_sim/flow_sensor.py`, Python puro y
+  con pruebas) calcula, desde la pose real de Gazebo y la distancia al piso, lo
+  que mediría un ARK Flow (`pixel_flow = ∫(ω − v/h)`), le suma ruido y lo
+  publica en `/fmu/in/sensor_optical_flow` a 50 Hz. PX4 le agrega su giróscopo
+  y su telémetro como con un sensor real. No hace falta piso con textura (E9).
+- `POSICION=flujo` (el default con `ideal`): `SYS_HAS_GPS=0`, `EKF2_GPS_CTRL=0`,
+  `EKF2_EV_CTRL=0`, `SIM_GZ_EN_ODOM=0`, `EKF2_OF_CTRL=1`, `EKF2_RNG_CTRL=1`. Sin
+  GPS tampoco hay brújula simulada: **el rumbo 0 del EKF es hacia donde mira el
+  dron al despegar**, igual que en el dron real en un interior. Por eso el dron
+  aparece mirando al norte del escenario (`PX4_GZ_MODEL_POSE`); mirando al este
+  el plano salía girado 90° y la misión cortaba con 29 % mapeado.
+- El panel muestra la fuente de posición que usa PX4 de verdad
+  (`estimator_status_flags`): "posición: flujo óptico" en verde; en tierra
+  "todavía ninguna" (PX4 empieza a usar el flujo al despegar); "NINGUNA (a
+  ciegas)" en rojo si la pierde en vuelo; "GPS (adentro deriva)" en amarillo.
+
+Resultados (2026-12, Jazzy + Gazebo Harmonic con render por software, PX4
+v1.17, `./sala.sh sitl` sin tocar nada más que el escenario):
+
+| Caso | Dron / posición | Fin | Área | Planas / irreg. / obstáculos | Recorrido | Error al volver |
+|---|---|---|---|---|---|---|
+| 15 casa cerrada | `ideal` / flujo | completo | 84 % | 5 / 5 / 2 | 58 m | 0.66 m |
+| 16 casa amueblada | `ideal` / flujo | INCOMPLETO (1 zona sin llegar) | 85 % | 2 / 8 / 5 | 113 m | 0.71 m |
+| 16 casa amueblada | `lidar` / visión (fase A, referencia) | completo | 86 % | 7 / 5 / 8 | — | 0 (pose exacta) |
+
+Qué dice para el dron real:
+- **Con flujo óptico solo, el dron vuela, esquiva y cubre la sala** igual que
+  con la pose perfecta (84–85 %).
+- **Las paredes salen gruesas y la mayoría irregulares**: la posición deriva
+  ~1 % de lo recorrido (y el rumbo, sin brújula, sólo con el giróscopo), así que
+  cada pasada pone la pared un poco corrida. Para un plano limpio hace falta
+  corregir la deriva: VIO con la misma IMX219-83 + su IMU (o flujo + VIO
+  juntos), o volver a pasar por zonas ya vistas. Es la recomendación de
+  [dron-minimo.md](dron-minimo.md).
+- El render por software deja la nube a ~3 Hz con huecos de hasta 1.4 s: el
+  dron frena seguido ("se cortaron los datos de obstáculos", ~40–100 veces por
+  vuelo). Es una limitación de esta PC, no del stack; con GPU va a 30 Hz.
 
 ## 6. Panel de control HTTP (`uav_dashboard`)
 

@@ -49,10 +49,16 @@ prueba en SITL (fase C) y recién después se compra.
 | `lidar` (el de hoy) | lidar 3D 360° | — | visión | Referencia y QA rápido. |
 
 Partes:
-1. **Modelo `x500_ideal`** (`src/uav_sim/gazebo/models/`): `x500_depth` de PX4 +
-   `optical_flow` + `LW20` abajo (igual que `x500_flow` de PX4) + un `LW20` al
-   frente. Airframe con `EKF2_OF_CTRL=1`, `EKF2_RNG_CTRL=1`, `EKF2_HGT_REF=2`
-   (telémetro), GPS y visión apagados.
+1. ✅ **Modelo `x500_ideal`** (`src/uav_sim/gazebo/models/`, fase B): `x500` +
+   la cámara de profundidad de la OAK-D (sin su RGB de 1080p, que con render por
+   software dejaba la nube a 2 Hz) + telémetro abajo (`lidar_sensor_link`, lo
+   lee PX4) + TF-Luna al frente. El flujo óptico lo **emula**
+   `flow_sensor_sim` desde la pose de Gazebo (el plugin de PX4 necesita OpenCV);
+   así tampoco hace falta piso con textura (E9 queda sólo para la estéreo).
+   EKF: `EKF2_OF_CTRL=1`, `EKF2_RNG_CTRL=1`, altura por barómetro
+   (`EKF2_HGT_REF=0`, como recomienda PX4 con flujo), GPS, visión y brújula
+   apagados. Sin brújula el rumbo 0 es el del despegue: el dron aparece mirando
+   al norte del escenario. Detalle y resultados: [gazebo.md](gazebo.md) §5.1.
 2. **Modelo `x500_estereo`**: dos `camera` de Gazebo, 73° H, 640x480, 15 Hz,
    separadas 60 mm, con ruido de imagen. Puente gz→ROS de las dos imágenes +
    `camera_info`, y `stereo_image_proc` publica `/stereo/points2`, que es lo
@@ -145,7 +151,7 @@ repetición). **La primera corrida con el dron la hacés vos** siguiendo
 | Fase | Qué | Resultado visible |
 |---|---|---|
 | A ✅ | E2/E3: paredes cortadas en las esquinas y por tipo. Hecho: Gazebo caso 16 = 7 planas / 5 irregulares / 8 obstáculos, sin diagonales que crucen la sala. Queda: la mitad este del tabique y el muro en L a veces salen irregulares. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
-| B | SITL `ideal`: modelo, airframe, flujo óptico, piso con textura (E9), aviso de fuente de posición (E6), `./sala.sh sitl`. | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
+| B ✅ | SITL `ideal`: modelo, flujo óptico emulado (sin necesidad de piso con textura), aviso de fuente de posición (E6), `./sala.sh sitl`. Hecho: con flujo óptico 15 → completo 84 % (5/5/2), 16 → 85 %, 1 zona sin llegar (2/8/5). Vuela y cubre; las paredes salen irregulares por la deriva (~1 %): para el plano hace falta VIO o flujo + VIO ([gazebo.md](gazebo.md) §5.1). | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
 | C | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
 | D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | Cada etapa se corre con un comando y deja una carpeta que se puede repetir en la PC. |
 | E | Partir archivos grandes, README de una página (F3, F4). | Sin cambio de comportamiento: las tablas de B/C dan igual. |

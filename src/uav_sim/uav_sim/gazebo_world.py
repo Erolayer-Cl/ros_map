@@ -212,7 +212,7 @@ def scenario_to_sdf(scenario, world_name=None, include_vehicle=None, vehicle_pos
     if include_vehicle:
         parts.append(f'    <include>\n      <uri>model://{include_vehicle}</uri>\n'
                      f'      <name>{include_vehicle}_0</name>\n'
-                     f'      <pose>{_fmt(tuple(vehicle_pose) + (0.0, 0.0, 0.0))}</pose>\n'
+                     f'      <pose>{_fmt(tuple(vehicle_pose) + (0.0, 0.0, math.pi / 2))}</pose>\n'
                      '    </include>\n')
     parts.append(
         '    <spherical_coordinates>\n'

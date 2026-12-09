@@ -17,7 +17,7 @@ for package in ('uav_dashboard', 'uav_wall_mapping'):
     sys.path.insert(0, os.path.join(SRC, package))
 
 from uav_dashboard.dashboard_core import (DashboardServer, DashboardState,  # noqa: E402
-                                          occupancy_rgb)
+                                          occupancy_rgb, position_source)
 
 
 def _request(url, method='GET', headers=None):
@@ -189,6 +189,27 @@ class DashboardTest(unittest.TestCase):
                     self.assertEqual(resp.status, 200)
             finally:
                 server.stop()
+
+    def test_fuente_de_posicion(self):
+        self.assertEqual(position_source({}), ('posición: NINGUNA (a ciegas)', 'bad'))
+        self.assertEqual(position_source({'cs_in_air': False})[1], 'warn')
+        self.assertEqual(position_source({'cs_in_air': True})[1], 'bad')
+        self.assertEqual(position_source({'cs_opt_flow': True}),
+                         ('posición: flujo óptico', 'ok'))
+        self.assertEqual(position_source({'cs_ev_pos': True, 'cs_ev_vel': True})[1], 'ok')
+        text, level = position_source({'cs_gnss_pos': True})
+        self.assertEqual(level, 'warn')
+        self.assertIn('deriva', text)
+        self.assertEqual(position_source({'cs_gnss_pos': True, 'cs_opt_flow': True})[1], 'ok')
+        # Inercia pura: aunque quede una bandera vieja, es "a ciegas".
+        self.assertEqual(position_source({'cs_opt_flow': True,
+                                          'cs_inertial_dead_reckoning': True})[1], 'bad')
+        self.state.update_position_source({'cs_opt_flow': True})
+        self.state.update_position_source({'cs_opt_flow': True})
+        snap = self.state.snapshot()
+        self.assertEqual(snap['position']['text'], 'posición: flujo óptico')
+        self.assertLess(snap['position_age'], 1.0)
+        self.assertEqual(sum('flujo' in str(e) for e in snap.get('events', [])), 1)
 
     def test_entradas_basura_no_rompen(self):
         with self.assertRaises(ValueError):
