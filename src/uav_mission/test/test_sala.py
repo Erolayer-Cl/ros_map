@@ -58,6 +58,15 @@ class SalaTest(unittest.TestCase):
         # El flujo óptico sólo lo lleva el dron ideal.
         cfg = sala.load(_write('simulacion:\n  dron: camara\n  posicion: flujo\n'))
         self.assertTrue(any('flujo' in p for p in sala.problems(cfg)))
+        # El dron de hoy: estéreo pasiva (con o sin TF-Luna), posición por visión.
+        for name in ('actual', 'actual_tfluna'):
+            cfg = sala.load(_write(f'simulacion:\n  dron: {name}\n'))
+            self.assertEqual(sala.problems(cfg), [])
+            self.assertEqual(sala.sim_position(cfg), 'vision')
+            self.assertEqual(sala.mapper_profile(cfg, 'sim')[0], 'mapper_gazebo_stereo.yaml')
+            self.assertIn(name, sala.SIM_STEREO)
+        self.assertIn('mapper_gazebo_tfluna.yaml', sala.SIM_OVERLAYS['actual_tfluna'])
+        self.assertNotIn('actual', sala.SIM_OVERLAYS)
         # Nombre viejo de la clave: sigue andando.
         cfg = sala.load(_write('simulacion:\n  sensor: camara\n'))
         self.assertEqual(sala.problems(cfg), [])

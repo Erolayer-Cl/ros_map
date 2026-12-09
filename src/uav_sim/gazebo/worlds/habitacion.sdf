@@ -36,6 +36,20 @@
       <specular>0.2 0.2 0.2 1</specular>
       <direction>-0.3 0.2 -0.9</direction>
     </light>
+    <light type="directional" name="relleno_1">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 20 0 0 0</pose>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+      <specular>0 0 0 1</specular>
+      <direction>0.6 0.4 -0.4</direction>
+    </light>
+    <light type="directional" name="relleno_2">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 20 0 0 0</pose>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+      <specular>0 0 0 1</specular>
+      <direction>-0.6 -0.4 -0.4</direction>
+    </light>
     <model name="piso">
       <static>true</static>
       <link name="link">
@@ -49,7 +63,8 @@
       <pose>-4 -3 2 3.1416 0 0</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>6 0.25 4</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>6 0.25 4</size></box></geometry><material><ambient>0.85 0.85 0.8 1</ambient><diffuse>0.85 0.85 0.8 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual_0"><pose>-1.5 0 0 0 0 0</pose><geometry><box><size>3 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_1"><pose>1.5 0 0 0 0 0</pose><geometry><box><size>3 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <model name="pared_1">
@@ -57,7 +72,8 @@
       <pose>4 -3 2 3.1416 0 0</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>6 0.25 4</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>6 0.25 4</size></box></geometry><material><ambient>0.85 0.85 0.8 1</ambient><diffuse>0.85 0.85 0.8 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual_0"><pose>-1.5 0 0 0 0 0</pose><geometry><box><size>3 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_1"><pose>1.5 0 0 0 0 0</pose><geometry><box><size>3 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <model name="pared_2">
@@ -65,7 +81,10 @@
       <pose>0 17 2 3.1416 0 0</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>14 0.25 4</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>14 0.25 4</size></box></geometry><material><ambient>0.85 0.85 0.8 1</ambient><diffuse>0.85 0.85 0.8 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual_0"><pose>-5.25 0 0 0 0 0</pose><geometry><box><size>3.5 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_1"><pose>-1.75 0 0 0 0 0</pose><geometry><box><size>3.5 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_2"><pose>1.75 0 0 0 0 0</pose><geometry><box><size>3.5 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_3"><pose>5.25 0 0 0 0 0</pose><geometry><box><size>3.5 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <model name="pared_3">
@@ -73,7 +92,11 @@
       <pose>-7 7 2 3.1416 0 1.5708</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>20 0.25 4</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>20 0.25 4</size></box></geometry><material><ambient>0.85 0.85 0.8 1</ambient><diffuse>0.85 0.85 0.8 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual_0"><pose>-8 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_1"><pose>-4 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_2"><pose>0 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_3"><pose>4 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_4"><pose>8 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <model name="pared_4">
@@ -81,7 +104,11 @@
       <pose>7 7 2 3.1416 0 1.5708</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>20 0.25 4</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>20 0.25 4</size></box></geometry><material><ambient>0.85 0.85 0.8 1</ambient><diffuse>0.85 0.85 0.8 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual_0"><pose>-8 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_1"><pose>-4 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_2"><pose>0 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_3"><pose>4 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_4"><pose>8 0 0 0 0 0</pose><geometry><box><size>4 0.25 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <model name="caja">
@@ -89,7 +116,8 @@
       <pose>3.5 11 0.75 3.1416 0 1.5708</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>1.2 1.2 1.5</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>1.2 1.2 1.5</size></box></geometry><material><ambient>0.75 0.55 0.35 1</ambient><diffuse>0.75 0.55 0.35 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual_0"><pose>0 0 -0.375 0 0 0</pose><geometry><box><size>1.2 1.2 0.75</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/madera.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
+        <visual name="visual_1"><pose>0 0 0.375 0 0 0</pose><geometry><box><size>1.2 1.2 0.75</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/madera.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <model name="columna">
@@ -97,7 +125,7 @@
       <pose>-3 8 2 0 0 0</pose>
       <link name="link">
         <collision name="collision"><geometry><cylinder><radius>0.3500</radius><length>4.0000</length></cylinder></geometry></collision>
-        <visual name="visual"><geometry><cylinder><radius>0.3500</radius><length>4.0000</length></cylinder></geometry><material><ambient>0.55 0.6 0.7 1</ambient><diffuse>0.55 0.6 0.7 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
+        <visual name="visual"><geometry><cylinder><radius>0.3500</radius><length>4.0000</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://ros_map_texturas/revoque.png</albedo_map><roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material></visual>
       </link>
     </model>
     <spherical_coordinates>

@@ -5,6 +5,8 @@
 #
 #   ./launch_sim_gazebo.sh                         # casa cerrada, dron con lidar 3D
 #   SENSOR=ideal ./launch_sim_gazebo.sh            # el dron recomendado: cámara + flujo óptico + TF-Luna
+#   SENSOR=actual ./launch_sim_gazebo.sh           # el dron de hoy: estéreo pasiva IMX219-83 (SGBM)
+#   SENSOR=actual_tfluna ./launch_sim_gazebo.sh    # el de hoy + TF-Luna al frente
 #   SENSOR=camara ./launch_sim_gazebo.sh           # x500_depth: cámara de profundidad al frente
 #   ESCENARIO=06_habitacion ./launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
 #   HEADLESS=1 ./launch_sim_gazebo.sh              # sin ventana de Gazebo (sólo servidor)
@@ -45,7 +47,8 @@ case "$SENSOR" in
   lidar) MODEL=x500_lidar3d; AIRFRAME=4001 ;;   # 4001 = gz_x500 (mismo dron, otro modelo)
   depth|camara) MODEL=x500_depth_vio; AIRFRAME=4002 ;; # 4002 = gz_x500_depth (+ odometría)
   ideal) MODEL=x500_ideal; AIRFRAME=4001 ;;            # docs/dron-minimo.md
-  *) echo "❌ SENSOR=$SENSOR: tiene que ser ideal, lidar o camara"; exit 1 ;;
+  actual|actual_tfluna) MODEL=x500_estereo; AIRFRAME=4001 ;;  # IMX219-83 (+ TF-Luna)
+  *) echo "❌ SENSOR=$SENSOR: tiene que ser ideal, actual, actual_tfluna, lidar o camara"; exit 1 ;;
 esac
 
 # Fuente de posición del EKF de PX4.

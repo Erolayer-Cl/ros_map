@@ -11,7 +11,10 @@ Normalmente se usa a través de `./sala.sh gazebo`, que pasa sala:=config/sala.y
 
 Argumentos:
 - escenario: el YAML del que salió el mundo (área y altura de la misión).
-- sensor: 'ideal' (x500_ideal: cámara + flujo óptico + TF-Luna, el de docs/dron-minimo.md) | 'lidar' (x500_lidar3d, 360°) | 'camara' o 'depth' (x500_depth_vio = x500_depth de PX4 + odometría, cámara al frente).
+- sensor: 'ideal' (x500_ideal: cámara + flujo óptico + TF-Luna, el de docs/dron-minimo.md) |
+  'actual' / 'actual_tfluna' (x500_estereo: estéreo pasiva IMX219-83, nube por
+  stereo_node; con o sin el TF-Luna en el mapper) | 'lidar' (x500_lidar3d, 360°) |
+  'camara' o 'depth' (x500_depth_vio = x500_depth de PX4 + odometría, cámara al frente).
 - auto: arrancar sola la misión del escenario.
 - panel_port: puerto del panel (0 = sin panel).
 - sala: config/sala.yaml (altura, velocidad, tamaño del dron, panel); el área es la del escenario.
@@ -29,13 +32,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (dashboard_node, load_sala, mapper_node, mission_node,  # noqa: E402
                      sala_panel, scenario_mission, with_sala)
 
-SENSORS = {
-    'lidar': ('mapper_gazebo_lidar.yaml', 'lidar 3D (x500_lidar3d)'),
-    'depth': ('mapper_gazebo_depth.yaml', 'cámara de profundidad (x500_depth_vio)'),
-}
-SENSORS['camara'] = SENSORS['depth']
-SENSORS['ideal'] = ('mapper_gazebo_depth.yaml',
-                    'dron ideal: cámara de profundidad + flujo óptico + TF-Luna (x500_ideal)')
+from uav_mission.sala import SIM_OVERLAYS, SIM_SENSORS, SIM_STEREO  # noqa: E402
+
+SENSORS = dict(SIM_SENSORS)
+SENSORS['depth'] = SENSORS['camara']
 # Instancia que crea PX4 SITL: <PX4_SIM_MODEL sin gz_>_<instancia>.
 IDEAL_MODEL = 'x500_ideal_0'
 
@@ -60,6 +60,25 @@ def _ideal_sensors(world, sim_time):
     ]
 
 
+def _stereo_sensors(sim_time):
+    """Dron actual: puente de las dos imágenes + TF-Luna, y la nube por SGBM."""
+    topics = []
+    for side in ('left', 'right'):
+        topics += [f'/stereo/{side}/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
+                   f'/stereo/{side}/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo']
+    return [
+        Node(package='ros_gz_bridge', executable='parameter_bridge', name='gz_bridge_estereo',
+             output='screen', parameters=[sim_time],
+             arguments=topics + ['/tfluna@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan'],
+             remappings=[('/tfluna', '/gz/tfluna/scan')]),
+        Node(package='uav_wall_mapping', executable='stereo_node', name='stereo_node',
+             output='screen',
+             parameters=[dict(sim_time, left_topic='/stereo/left/image_raw',
+                              right_topic='/stereo/right/image_raw',
+                              left_info_topic='/stereo/left/camera_info', baseline=0.06)]),
+    ]
+
+
 POSITION_LABELS = {'vision': 'visión (pose de Gazebo, como VIO)', 'flujo': 'flujo óptico + telémetro',
                    'gps': 'GPS simulado'}
 
@@ -70,6 +89,7 @@ def _setup(context):
     if sensor not in SENSORS:
         raise RuntimeError(f"sensor:={sensor!r}: tiene que ser {' o '.join(SENSORS)}")
     config, sensor_label = SENSORS[sensor]
+    config = (config,) + SIM_OVERLAYS.get(sensor, ())
     kind, overrides = scenario_mission(scenario, LaunchConfiguration('mision').perform(context))
     cfg = load_sala(LaunchConfiguration('sala').perform(context))
     overrides = with_sala(cfg, overrides)
@@ -92,6 +112,8 @@ def _setup(context):
     if sensor == 'ideal':
         from uav_sim.gazebo_world import world_name_for
         actions.extend(_ideal_sensors(world_name_for(scenario), sim_time))
+    elif sensor in SIM_STEREO:
+        actions.extend(_stereo_sensors(sim_time))
     panel_extra['info.position'] = POSITION_LABELS.get(
         LaunchConfiguration('posicion').perform(context), '')
     panel = dashboard_node(port, 'Gazebo + PX4 SITL', scenario, sensor_label, overrides, panel_extra)
@@ -104,7 +126,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('escenario', default_value='15_casa_cerrada',
                               description='escenario de src/uav_sim/scenarios (el mundo .sdf sale de acá)'),
-        DeclareLaunchArgument('sensor', default_value='lidar', description="'ideal' | 'lidar' | 'camara'"),
+        DeclareLaunchArgument('sensor', default_value='lidar', description="'ideal' | 'actual' | 'actual_tfluna' | 'lidar' | 'camara'"),
         DeclareLaunchArgument('posicion', default_value='',
                               description="fuente de posición de PX4 (sólo para mostrar): vision | flujo | gps"),
         DeclareLaunchArgument('mision', default_value='',

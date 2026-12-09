@@ -1,0 +1,48 @@
+# mapper_node con Gazebo + PX4 SITL y el dron real de hoy (x500_estereo,
+# `./sala.sh sitl` con simulacion.dron: actual): la estéreo pasiva
+# IMX219-83 simulada. Es mapper_imx219_stereo.yaml (el perfil del dron real)
+# con el montaje del modelo y los tópicos de PX4 SITL: lo que se pruebe acá
+# vale para la Jetson.
+#
+# La nube la calcula uav_wall_mapping/stereo_node (SGBM) con las dos imágenes
+# de Gazebo y sale en el marco ÓPTICO de la cámara izquierda, como la de
+# stereo_image_proc (a diferencia de la cámara de profundidad de Gazebo, FLU).
+#
+# Montaje: la cámara izquierda está en (0.12, 0.03, 0.242) FLU del base_link
+# = (0.12, -0.03, -0.242) FRD.
+/**:
+  ros__parameters:
+    px4:
+      local_position_topic: /fmu/out/vehicle_local_position_v1
+      attitude_topic: /fmu/out/vehicle_attitude
+    cloud:
+      topics: ['/stereo/points2']
+      axes: ['optical']
+      mount_xyz: [0.12, -0.03, -0.242]
+      mount_rpy_deg: [0.0, 0.0, 0.0]
+      max_rate: 10.0
+      downsample: 0.08
+
+    map:
+      resolution: 0.1
+      min_height: 0.3
+      max_height: 8.0
+      max_height_above_drone: 1.0
+      sensor_fov_deg: 73.0
+      no_hit_free_range: 0.0          # sin textura = sin datos, nunca "libre"
+      min_range: 0.3
+      max_range: 4.0
+
+    walls:
+      flat_max_rms: 0.10
+
+    self_filter:
+      box: [-0.5, 0.5, -0.5, 0.5, -0.35, 0.4]
+
+    sectors:
+      range: 4.0
+      from_map: true
+      sensor_timeout: 0.6             # la nube llega a ~5 Hz (SGBM en CPU)
+      min_points: 3
+
+    output_dir: ~/ros_map_mapas

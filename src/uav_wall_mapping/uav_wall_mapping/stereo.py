@@ -1,0 +1,107 @@
+"""Estéreo pasiva -> nube de puntos (Python puro + numpy).
+
+Lo usa `stereo_node` con la disparidad de OpenCV (SGBM) para la Waveshare
+IMX219-83 (base 60 mm) en Gazebo y en la Jetson. Es lo mismo que hace
+`stereo_image_proc`: la nube sale en el marco ÓPTICO de la cámara izquierda
+(x derecha, y abajo, z adelante), que es lo que espera
+`config/mapper_imx219_stereo.yaml`.
+
+Profundidad: z = f·B/d. Con f ≈ 430 px y B = 0.06 m, 1 px de disparidad a 4 m
+son ~0.6 m de error; por eso se corta en `max_depth` (4 m).
+"""
+import math
+
+import numpy as np
+
+
+def focal_from_fov(width, hfov_rad):
+    """Distancia focal en píxeles de una cámara pinhole ideal (Gazebo)."""
+    return float(width) / (2.0 * math.tan(float(hfov_rad) / 2.0))
+
+
+def sgbm_settings(width, focal_px, baseline_m, min_depth):
+    """(num_disparities, block_size) para ver desde `min_depth`.
+
+    OpenCV pide num_disparities múltiplo de 16; el bloque crece un poco con la
+    resolución para no ver ruido en superficies con poca textura.
+    """
+    needed = focal_px * baseline_m / max(float(min_depth), 0.05)
+    num = int(math.ceil(needed / 16.0)) * 16
+    num = max(16, min(num, 16 * max(1, int(width) // 64)))
+    block = 5 if width <= 480 else 7
+    return num, block
+
+
+def disparity_to_points(disparity, fx, cx, cy, baseline, min_depth=0.3, max_depth=4.0,
+                        step=2, fy=None, min_disparity=0.5):
+    """Disparidad (H, W) en píxeles -> puntos (N, 3) en el marco óptico.
+
+    Disparidad <= `min_disparity`, NaN o fuera de [min_depth, max_depth] no
+    da punto: NaN o un hueco es "no sé" (una pared lisa no tiene puntos y NO
+    es espacio libre). `step` submuestrea filas y columnas.
+    """
+    d = np.asarray(disparity, dtype=np.float32)
+    if d.ndim != 2 or d.size == 0 or not (fx > 0 and baseline > 0):
+        return np.zeros((0, 3))
+    fy = fx if fy is None else fy
+    step = max(1, int(step))
+    rows = np.arange(0, d.shape[0], step)
+    cols = np.arange(0, d.shape[1], step)
+    sub = d[np.ix_(rows, cols)]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        z = (fx * baseline) / sub
+    valid = np.isfinite(z) & (sub > min_disparity) & (z >= min_depth) & (z <= max_depth)
+    if not np.any(valid):
+        return np.zeros((0, 3))
+    v, u = np.nonzero(valid)
+    zz = z[valid].astype(np.float64)
+    x = (cols[u] - cx) * zz / fx
+    y = (rows[v] - cy) * zz / fy
+    return np.column_stack((x, y, zz))
+
+
+def low_texture(gray, block=7, threshold=4.0):
+    """Máscara (H, W) de píxeles sin textura suficiente para la disparidad.
+
+    Promedio de |gradiente horizontal| en una ventana de `block` x `block`
+    (como el textureThreshold de StereoBM, que SGBM no tiene). En el cielo, un
+    piso liso o una pared lisa SGBM igual inventa coincidencias sueltas: esos
+    píxeles se descartan y quedan como "no sé", nunca como obstáculo ni libre.
+    """
+    g = np.asarray(gray, dtype=np.float32)
+    if g.ndim != 2 or g.shape[0] < 2 or g.shape[1] < 2:
+        return np.ones(g.shape, dtype=bool)
+    grad = np.zeros_like(g)
+    grad[:, 1:] = np.abs(np.diff(g, axis=1))
+    k = max(1, int(block))
+    c = np.cumsum(np.cumsum(np.pad(grad, ((1, 0), (1, 0))), axis=0), axis=1)
+    h, w = g.shape
+    r = k // 2
+    y0 = np.clip(np.arange(h) - r, 0, h)
+    y1 = np.clip(np.arange(h) + r + 1, 0, h)
+    x0 = np.clip(np.arange(w) - r, 0, w)
+    x1 = np.clip(np.arange(w) + r + 1, 0, w)
+    total = (c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0])
+    area = (y1 - y0)[:, None] * (x1 - x0)[None, :]
+    return total / area < threshold
+
+
+def image_to_gray(data, width, height, encoding, step=None):
+    """Bytes de un sensor_msgs/Image -> (H, W) uint8. None si no se entiende."""
+    enc = str(encoding).lower()
+    channels = {'mono8': 1, '8uc1': 1, 'rgb8': 3, 'bgr8': 3, 'rgba8': 4, 'bgra8': 4}.get(enc)
+    if channels is None or width <= 0 or height <= 0:
+        return None
+    step = int(step) if step else int(width) * channels
+    buf = np.frombuffer(bytes(data), dtype=np.uint8)
+    if buf.size < step * height or step < width * channels:
+        return None
+    img = buf[:step * height].reshape(height, step)[:, :width * channels]
+    if channels == 1:
+        return img.copy()
+    img = img.reshape(height, width, channels).astype(np.float32)
+    if enc.startswith('rgb'):
+        r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    else:
+        b, g, r = img[..., 0], img[..., 1], img[..., 2]
+    return np.clip(0.299 * r + 0.587 * g + 0.114 * b, 0, 255).astype(np.uint8)

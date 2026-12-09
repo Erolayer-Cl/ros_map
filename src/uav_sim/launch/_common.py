@@ -49,9 +49,13 @@ def scenario_mission(scenario_name, mission):
 
 
 def mapper_node(config_name='mapper_unreal.yaml', extra=None):
-    config = os.path.join(get_package_share_directory('uav_wall_mapping'), 'config', config_name)
+    """`config_name`: un perfil de uav_wall_mapping/config o varios (los
+    siguientes pisan al primero)."""
+    names = [config_name] if isinstance(config_name, str) else list(config_name)
+    share = os.path.join(get_package_share_directory('uav_wall_mapping'), 'config')
+    configs = [os.path.join(share, name) for name in names]
     return Node(package='uav_wall_mapping', executable='mapper_node', name='mapper_node',
-                output='screen', parameters=[config] + ([extra] if extra else []))
+                output='screen', parameters=configs + ([extra] if extra else []))
 
 
 def mission_node(overrides, auto_start=''):

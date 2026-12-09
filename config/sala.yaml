@@ -33,6 +33,8 @@ simulacion:
   escenario: 15_casa_cerrada   # src/uav_sim/scenarios (16_casa_obstaculos: amueblada)
   # ideal: el dron propuesto para el real (cámara de profundidad al frente,
   #        TF-Luna, flujo óptico + telémetro abajo, sin GPS; docs/plan-sitl-hitl.md)
+  # actual: el dron de hoy (estéreo pasiva IMX219-83, la nube por SGBM; sin
+  #         textura no ve: paredes lisas) | actual_tfluna: + TF-Luna al frente
   # lidar: lidar 3D (referencia, mapa más limpio) | camara: sólo profundidad
   dron: ideal
   posicion: auto               # auto (flujo con ideal, visión con los demás) | vision | flujo | gps

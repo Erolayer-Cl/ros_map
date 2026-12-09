@@ -21,8 +21,11 @@ Python puro (numpy + PyYAML), sin ROS ni Gazebo: lo prueba `test_gazebo_world.py
 
 import argparse
 import math
+import os
 import re
+import struct
 import sys
+import zlib
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -101,10 +104,89 @@ def _safe_name(name, used):
     return out
 
 
-def _material(rgba):
+# Texturas (E9): sin textura una cámara estéreo no encuentra correspondencias y
+# el mapa con la IMX219-83 simulada sale vacío. Están en un "modelo" de
+# Gazebo (sólo archivos) para que model:// las encuentre por
+# GZ_SIM_RESOURCE_PATH. Las superficies `lisa: true` quedan de un color.
+TEXTURE_MODEL = 'ros_map_texturas'
+TEXTURES = ('revoque', 'madera')
+
+
+def texture_pixels(seed, size=512):
+    """Ruido de varias escalas (manchas + grano fino), gris 0-255,
+    determinístico: lo que una cámara estéreo necesita para correlacionar.
+
+    El grano tiene que ser fino: la textura se estira sobre toda la cara (una
+    pared de 9 m queda con ~2 cm por píxel) y con manchas grandes uniformes
+    SGBM no encontraba nada (6 % de píxeles válidos, probado en Gazebo).
+    """
+    rng = np.random.default_rng(seed)
+    img = np.zeros((size, size))
+    for cells, weight in ((8, 0.15), (32, 0.2), (128, 0.3), (size, 0.35)):
+        coarse = rng.random((cells, cells))
+        rep = size // cells
+        img += weight * np.kron(coarse, np.ones((rep, rep)))
+    img = (img - img.min()) / max(float(np.ptp(img)), 1e-9)
+    return (40 + 215 * img).astype(np.uint8)
+
+
+def png_gray(pixels):
+    """PNG en escala de grises (8 bits) sin dependencias."""
+    h, w = pixels.shape
+    raw = b''.join(b'\x00' + pixels[r].tobytes() for r in range(h))
+
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data
+                + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+
+def write_textures(models_dir):
+    """Escribe las texturas en `models_dir/ros_map_texturas/` (las del repo)."""
+    out = os.path.join(models_dir, TEXTURE_MODEL)
+    os.makedirs(out, exist_ok=True)
+    for seed, name in enumerate(TEXTURES):
+        with open(os.path.join(out, f'{name}.png'), 'wb') as f:
+            f.write(png_gray(texture_pixels(seed + 1)))
+    return out
+
+
+def _material(rgba, texture=None):
     color = _fmt(rgba)
+    pbr = (f'<pbr><metal><albedo_map>model://{TEXTURE_MODEL}/{texture}.png</albedo_map>'
+           '<roughness>0.9</roughness><metalness>0</metalness></metal></pbr>'
+           if texture else '')
+    if texture:
+        color = _fmt((1.0, 1.0, 1.0, 1.0))   # el color lo da la textura (multiplica)
     return (f'<material><ambient>{color}</ambient><diffuse>{color}</diffuse>'
-            '<specular>0.1 0.1 0.1 1</specular></material>')
+            f'<specular>0.1 0.1 0.1 1</specular>{pbr}</material>')
+
+
+def _visual_tiles(size, max_len=None):
+    """Tramos (centro local, tamaño) para el visual de una caja con textura.
+
+    Gazebo estira la textura sobre cada cara entera: en una pared de 9 x 2.6 m
+    quedaba 3.5 veces más estirada a lo ancho, casi sin gradiente horizontal, y
+    la estéreo no encontraba nada. Partiendo el visual en tramos de largo
+    parecido al alto, cada tramo lleva la textura con la misma escala. La
+    colisión sigue siendo una sola caja.
+    """
+    size = [float(v) for v in size]
+    axis = int(np.argmax(size))
+    other = sorted(size)[1]
+    length = size[axis]
+    n = max(1, int(math.ceil(length / max(other, max_len or 1.0, 0.5))))
+    if n == 1:
+        return [((0.0, 0.0, 0.0), tuple(size))]
+    piece = list(size)
+    piece[axis] = length / n
+    tiles = []
+    for i in range(n):
+        center = [0.0, 0.0, 0.0]
+        center[axis] = -length / 2.0 + (i + 0.5) * length / n
+        tiles.append((tuple(center), tuple(piece)))
+    return tiles
 
 
 def box_model(box, name):
@@ -114,12 +196,21 @@ def box_model(box, name):
     size = _fmt(box.size)
     geometry = f'<geometry><box><size>{size}</size></box></geometry>'
     color = COLORS.get(box.kind, COLORS['pared'])
+    if getattr(box, 'smooth', False):
+        visuals = f'        <visual name="visual">{geometry}{_material(color)}</visual>\n'
+    else:
+        texture = 'madera' if box.kind == 'caja' else 'revoque'
+        visuals = ''
+        for i, (center, piece) in enumerate(_visual_tiles(box.size)):
+            visuals += (f'        <visual name="visual_{i}"><pose>{_fmt(center + (0, 0, 0))}</pose>'
+                        f'<geometry><box><size>{_fmt(piece)}</size></box></geometry>'
+                        f'{_material(color, texture)}</visual>\n')
     return (f'    <model name="{name}">\n'
             f'      <static>true</static>\n'
             f'      <pose>{_fmt((x, y, z, roll, pitch, yaw))}</pose>\n'
             f'      <link name="link">\n'
             f'        <collision name="collision">{geometry}</collision>\n'
-            f'        <visual name="visual">{geometry}{_material(color)}</visual>\n'
+            f'{visuals}'
             f'      </link>\n'
             f'    </model>\n')
 
@@ -135,7 +226,8 @@ def cylinder_model(cyl, name):
             f'      <pose>{_fmt((x, y, z, 0.0, 0.0, 0.0))}</pose>\n'
             f'      <link name="link">\n'
             f'        <collision name="collision">{geometry}</collision>\n'
-            f'        <visual name="visual">{geometry}{_material(COLORS["cilindro"])}</visual>\n'
+            f'        <visual name="visual">{geometry}{_material(COLORS["cilindro"], "revoque")}'
+            '</visual>\n'
             f'      </link>\n'
             f'    </model>\n')
 
@@ -190,7 +282,18 @@ def scenario_to_sdf(scenario, world_name=None, include_vehicle=None, vehicle_pos
         '      <diffuse>0.9 0.9 0.9 1</diffuse>\n'
         '      <specular>0.2 0.2 0.2 1</specular>\n'
         '      <direction>-0.3 0.2 -0.9</direction>\n'
-        '    </light>\n')
+        '    </light>\n'
+        # Relleno sin sombras desde dos lados: con sólo el sol desde arriba las
+        # paredes (verticales) quedaban grises oscuras, con poco contraste.
+        + ''.join(
+            f'    <light type="directional" name="relleno_{k}">\n'
+            '      <cast_shadows>false</cast_shadows>\n'
+            '      <pose>0 0 20 0 0 0</pose>\n'
+            '      <diffuse>0.5 0.5 0.5 1</diffuse>\n'
+            '      <specular>0 0 0 1</specular>\n'
+            f'      <direction>{d}</direction>\n'
+            '    </light>\n'
+            for k, d in ((1, '0.6 0.4 -0.4'), (2, '-0.6 -0.4 -0.4'))))
     if scenario.ground:
         parts.append(
             '    <model name="piso">\n'
@@ -235,7 +338,12 @@ def main(argv=None):
     parser.add_argument('--mundo', default=None, help='nombre del <world> (= PX4_GZ_WORLD)')
     parser.add_argument('--con-dron', default=None, metavar='MODELO',
                         help='dejar un modelo puesto (p. ej. x500_lidar3d) para probar el sensor sin PX4')
+    parser.add_argument('--texturas', metavar='DIR_MODELOS', default=None,
+                        help='(re)escribir las texturas en DIR_MODELOS/ros_map_texturas y salir')
     args = parser.parse_args(argv)
+    if args.texturas:
+        print(write_textures(args.texturas))
+        return 0
     sdf = scenario_to_sdf(args.escenario, world_name=args.mundo, include_vehicle=args.con_dron)
     if args.salida:
         with open(args.salida, 'w', encoding='utf-8') as fh:

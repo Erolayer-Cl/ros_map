@@ -17,7 +17,8 @@ SRC = os.path.dirname(os.path.dirname(HERE))
 for package in ('uav_sim', 'uav_mission', 'uav_wall_mapping'):
     sys.path.insert(0, os.path.join(SRC, package))
 
-from uav_sim.gazebo_world import (NED_TO_ENU, WORLD_PLUGINS, rotation_to_rpy,  # noqa: E402
+from uav_sim.gazebo_world import (NED_TO_ENU, TEXTURE_MODEL, TEXTURES, WORLD_PLUGINS,  # noqa: E402
+                                  rotation_to_rpy,
                                   rpy_to_rotation, scenario_to_sdf, world_name_for)
 from uav_sim.scenario import list_scenarios, load_scenario  # noqa: E402
 
@@ -91,7 +92,8 @@ class GazeboWorldTest(unittest.TestCase):
 
     def test_mundos_incluidos_al_dia(self):
         # Los .sdf versionados tienen que coincidir con lo que genera el YAML.
-        for scenario in ('15_casa_cerrada', '06_habitacion'):
+        for scenario in ('15_casa_cerrada', '06_habitacion', '16_casa_obstaculos',
+                         '17_sala_pared_lisa'):
             path = os.path.join(GAZEBO_DIR, 'worlds', world_name_for(scenario) + '.sdf')
             with open(path, encoding='utf-8') as fh:
                 self.assertEqual(fh.read(), scenario_to_sdf(scenario),
@@ -116,12 +118,54 @@ class GazeboWorldTest(unittest.TestCase):
     def test_modelos_publican_odometria(self):
         # POSICION=vision: el EKF de PX4 usa la odometría de Gazebo; sin el
         # plugin el dron no tiene posición y no despega.
-        for name in ('x500_lidar3d', 'x500_depth_vio'):
+        for name in ('x500_lidar3d', 'x500_depth_vio', 'x500_ideal', 'x500_estereo'):
             root = ET.parse(os.path.join(GAZEBO_DIR, 'models', name, 'model.sdf')).getroot()
             model = root.find('model')
             self.assertEqual(model.get('name'), name)
             plugins = [p.get('name') for p in model.findall('plugin')]
             self.assertIn('gz::sim::systems::OdometryPublisher', plugins, name)
+
+    def test_modelo_estereo(self):
+        # Dos cámaras a 60 mm (IMX219-83) y el montaje de mapper_gazebo_stereo.yaml.
+        import yaml
+        root = ET.parse(os.path.join(GAZEBO_DIR, 'models', 'x500_estereo', 'model.sdf')).getroot()
+        link = root.find("model/link[@name='stereo_link']")
+        base = np.array([float(v) for v in link.find('pose').text.split()[:3]])
+        cams = {s.get('name'): s for s in link.findall('sensor')}
+        self.assertEqual(set(cams), {'left', 'right'})
+        ys = {}
+        for side, cam in cams.items():
+            self.assertEqual(cam.get('type'), 'camera')
+            self.assertEqual(cam.find('topic').text, f'stereo/{side}/image_raw')
+            self.assertAlmostEqual(float(cam.find('camera/horizontal_fov').text), 1.274)
+            ys[side] = float(cam.find('pose').text.split()[1])
+        self.assertAlmostEqual(ys['left'] - ys['right'], 0.06)      # base 60 mm
+        cfg_path = os.path.join(SRC, 'uav_wall_mapping', 'config', 'mapper_gazebo_stereo.yaml')
+        with open(cfg_path, encoding='utf-8') as fh:
+            cloud = yaml.safe_load(fh)['/**']['ros__parameters']['cloud']
+        left_flu = base + [0.0, ys['left'], 0.0]
+        np.testing.assert_allclose(cloud['mount_xyz'], [left_flu[0], -left_flu[1], -left_flu[2]])
+        self.assertEqual(cloud['axes'], ['optical'])
+
+    def test_texturas(self):
+        # Sin textura la estéreo no ve: las paredes llevan una, salvo las lisas.
+        world = ET.fromstring(scenario_to_sdf('17_sala_pared_lisa')).find('world')
+        scenario = load_scenario('17_sala_pared_lisa')
+        smooth = sum(1 for b in scenario.boxes if b.smooth)
+        self.assertGreater(smooth, 0)
+        textured = plain = 0
+        for model in world.findall('model'):
+            if model.get('name') == 'piso':
+                continue
+            if model.find('.//albedo_map') is not None:
+                textured += 1
+            else:
+                plain += 1
+        self.assertEqual(plain, smooth)
+        self.assertGreater(textured, 0)
+        for tex in TEXTURES:
+            self.assertTrue(os.path.exists(os.path.join(GAZEBO_DIR, 'models', TEXTURE_MODEL,
+                                                        tex + '.png')))
 
 
 if __name__ == '__main__':

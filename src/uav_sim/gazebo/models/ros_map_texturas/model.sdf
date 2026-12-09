@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="ros_map_texturas"><static>true</static><link name="vacio"/></model>
+</sdf>

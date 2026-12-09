@@ -1,0 +1,18 @@
+# Se suma a otro perfil del mapper (dron ideal o actual_tfluna en Gazebo):
+# el TF-Luna frontal de x500_ideal / x500_estereo. Gazebo lo da como un
+# LaserScan de 1 rayo (/gz/tfluna/scan); el mapper lo trata como telémetro:
+# eco = obstáculo, sin eco = libre hasta range.no_hit_free_range (evidencia
+# débil), NaN o bajo 0.2 m = "no sé" (cloud.classify_range). Es lo que ve las
+# paredes lisas que la estéreo no ve (QA 9g/9h).
+#
+# Montaje: tfluna_link en (0.15, 0, 0.02) FLU del base_link = (0.15, 0, -0.02) FRD.
+# En el dron real: TF-Luna por UART/I2C a la Jetson -> sensor_msgs/Range en
+# range.topics (bearing 0).
+/**:
+  ros__parameters:
+    scan:
+      topics: ['/gz/tfluna/scan']
+      mount_xyz: [0.15, 0.0, -0.02]
+      mount_rpy_deg: [0.0, 0.0, 0.0]
+    range:
+      no_hit_free_range: 6.0          # el TF-Luna llega a 8 m; sin eco = libre hasta 6 m

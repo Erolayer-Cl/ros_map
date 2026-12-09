@@ -50,9 +50,20 @@ DEFAULTS = {
 SIM_SENSORS = {
     'ideal': ('mapper_gazebo_depth.yaml',
               'dron ideal: cámara de profundidad + TF-Luna + flujo óptico (x500_ideal)'),
+    'actual': ('mapper_gazebo_stereo.yaml',
+               'dron actual: estéreo pasiva IMX219-83, sin telémetro (x500_estereo)'),
+    'actual_tfluna': ('mapper_gazebo_stereo.yaml',
+                      'dron actual + TF-Luna: estéreo IMX219-83 + telémetro frontal (x500_estereo)'),
     'lidar': ('mapper_gazebo_lidar.yaml', 'lidar 3D (x500_lidar3d)'),
     'camara': ('mapper_gazebo_depth.yaml', 'cámara de profundidad (x500_depth_vio)'),
 }
+# Perfiles que se suman al de SIM_SENSORS (el TF-Luna frontal).
+SIM_OVERLAYS = {
+    'ideal': ('mapper_gazebo_tfluna.yaml',),
+    'actual_tfluna': ('mapper_gazebo_tfluna.yaml',),
+}
+# Los que calculan la nube con stereo_node (dos imágenes, SGBM).
+SIM_STEREO = ('actual', 'actual_tfluna')
 DRONE_SENSORS = {
     'estereo': ('mapper_imx219_stereo.yaml', 'estéreo Waveshare IMX219-83'),
     'realsense': ('mapper_realsense.yaml', 'cámara de profundidad activa (RealSense/OAK-D/Orbbec)'),
