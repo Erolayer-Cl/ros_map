@@ -357,6 +357,23 @@ Panel al terminar el vuelo en Gazebo (`SENSOR=lidar`, `POSICION=vision`):
 
 ## 7. Problemas comunes
 
+- **WSL2: se queda en "Esperando a PX4" sin puntos / `ros2 topic list` no
+  vuelve / los nodos no se ven entre sí**: con `networkingMode=mirrored` el
+  descubrimiento UDP de Fast DDS no anda (los anuncios multicast llegan, pero
+  los nodos nunca se emparejan) y el daemon de `ros2` se cuelga. En WSL el
+  script pasa todo a memoria compartida (`config/fastdds_shm.xml`, y a PX4
+  `UXRCE_DDS_PTCFG=2` para que el agente use el perfil `px4_participant`; con
+  el participante por XML que arma PX4 el agente ignora el perfil por defecto).
+  En otra terminal, para ver tópicos:
+  `export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/config/fastdds_shm.xml
+  ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` y `ros2 topic list --no-daemon`. Ojo
+  con `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` (o `ROS_LOCALHOST_ONLY=1`) en
+  el `~/.bashrc`: hace que ROS pise el perfil y no vea a PX4 (el script lo
+  cambia a `SUBNET`). `DDS_SHM=0` lo apaga (p. ej. si hay que ver
+  los tópicos desde otra máquina).
+- **`No module named 'px4_msgs'`**: falta el submódulo:
+  `git submodule update --init src/px4_msgs && colcon build`.
+
 - **El dron no aparece / PX4 dice que no encuentra el mundo**: `PX4_GZ_WORLD`
   tiene que ser el `name` del `<world>` (el script lo calcula: `casa_cerrada`
   para `15_casa_cerrada`). Gazebo tiene que estar abierto antes que PX4.

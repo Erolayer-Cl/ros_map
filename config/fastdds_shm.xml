@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Fast DDS sólo por memoria compartida (todo en la misma máquina).
+
+  Para WSL2 con `networkingMode=mirrored`: ahí el descubrimiento UDP de Fast DDS
+  no funciona (dos nodos ROS no se ven, ni siquiera contra 127.0.0.1) y
+  `ros2 topic list` se cuelga esperando al daemon. Por memoria compartida sí.
+
+  Lo usan MicroXRCEAgent (Fast DDS 2.12, que no entiende
+  FASTDDS_BUILTIN_TRANSPORTS) y los nodos de Jazzy/Humble. launch_sim_gazebo.sh
+  lo activa solo en WSL; a mano, en cada terminal:
+    export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/config/fastdds_shm.xml
+    ros2 daemon stop
+  Con esto ROS no sale de la máquina (el panel HTTPS sí se ve desde afuera).
+-->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>shm_only</transport_id>
+      <type>SHM</type>
+      <segment_size>10485760</segment_size>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="shm_only_participant" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>shm_only</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+  <!-- El agente ignora el perfil por defecto con el participante que arma PX4
+       por XML; con UXRCE_DDS_PTCFG=2 (Custom) PX4 pide este perfil por nombre. -->
+  <participant profile_name="px4_participant">
+    <rtps>
+      <name>px4_micro_xrce_dds</name>
+      <userTransports>
+        <transport_id>shm_only</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

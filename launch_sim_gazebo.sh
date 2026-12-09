@@ -90,6 +90,29 @@ if [ ! -f "$INSTALL_DIR/setup.bash" ]; then
   exit 1
 fi
 source "$INSTALL_DIR/setup.bash"
+# WSL2 (sobre todo con networkingMode=mirrored): el descubrimiento UDP de
+# Fast DDS no anda y ni los nodos ni el agente se ven. Todo corre en la misma
+# máquina, así que va por memoria compartida (config/fastdds_shm.xml).
+# DDS_SHM=0 lo apaga; DDS_SHM=1 lo fuerza fuera de WSL.
+# El agente no aplica el perfil por defecto al participante que PX4 arma por
+# XML: con UXRCE_DDS_PTCFG=2 PX4 pide el perfil "px4_participant" del mismo
+# archivo. Se pone siempre (0 si no), porque PX4 guarda los parámetros.
+PX4_PTCFG=0
+if [ "${DDS_SHM:-auto}" = "1" ] || { [ "${DDS_SHM:-auto}" = "auto" ] && grep -qi microsoft /proc/version 2>/dev/null; }; then
+  PX4_PTCFG=2
+  export FASTRTPS_DEFAULT_PROFILES_FILE="$SCRIPT_DIR/config/fastdds_shm.xml"
+  export FASTDDS_DEFAULT_PROFILES_FILE="$FASTRTPS_DEFAULT_PROFILES_FILE"
+  # Con LOCALHOST (o ROS_LOCALHOST_ONLY=1) rmw_fastrtps impone su transporte UDP
+  # local y pisa el perfil: los nodos no ven al agente (probado: 0 tópicos de
+  # PX4). Con SUBNET respeta el perfil; por SHM igual nada sale de la máquina.
+  export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+  unset ROS_LOCALHOST_ONLY ROS_STATIC_PEERS
+  echo "🔗 DDS sólo por memoria compartida ($FASTRTPS_DEFAULT_PROFILES_FILE). En otra terminal:"
+  echo "   export FASTRTPS_DEFAULT_PROFILES_FILE=$FASTRTPS_DEFAULT_PROFILES_FILE ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET"
+  echo "   ros2 topic list --no-daemon"
+fi
+# Sin el daemon de ros2: en WSL suele colgarse y con él `ros2 topic list` no vuelve.
+topic_list() { timeout 10 ros2 topic list --no-daemon 2>/dev/null; }
 command -v gz >/dev/null || { echo "❌ No está gz (Gazebo Harmonic). Ver docs/gazebo.md §1"; exit 1; }
 command -v "$AGENT" >/dev/null || { echo "❌ No está $AGENT (Micro-XRCE-DDS-Agent). Ver docs/gazebo.md §1"; exit 1; }
 PX4_BIN="$PX4_DIR/build/px4_sitl_default/bin/px4"
@@ -156,16 +179,17 @@ PIDS+=($!)
   PX4_SYS_AUTOSTART=$AIRFRAME PX4_SIM_MODEL="gz_$MODEL" PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$WORLD" \
   PX4_GZ_MODEL_POSE="${PX4_GZ_MODEL_POSE:-0,0,0,0,0,1.5708}" \
   PX4_PARAM_COM_RCL_EXCEPT=4 PX4_PARAM_NAV_RCL_ACT=0 PX4_PARAM_UXRCE_DDS_SYNCT=0 \
+  PX4_PARAM_UXRCE_DDS_PTCFG=$PX4_PTCFG \
     exec env "${EKF_DEFAULTS[@]}" ${EKF_PARAMS[@]+"${EKF_PARAMS[@]}"} "$PX4_BIN" -d > "$LOG_DIR/px4.log" 2>&1
 ) &
 PIDS+=($!)
 echo -n "⏳ Esperando a PX4 (EKF con posición)"
 for _ in $(seq 1 90); do
-  if ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1; then break; fi
+  if topic_list | grep -q /fmu/out/vehicle_local_position_v1; then break; fi
   echo -n "."; sleep 1
 done
 echo
-ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1 \
+topic_list | grep -q /fmu/out/vehicle_local_position_v1 \
   || echo "⚠️  Todavía no aparece /fmu/out/vehicle_local_position_v1: revisar $LOG_DIR/px4.log y agent.log"
 # Sin estación de tierra: NAV_DLL_ACT=0 o no arma ("No connection to the GCS").
 # No sirve PX4_PARAM_NAV_DLL_ACT=0: el airframe 4001 hace `param set-default
@@ -177,7 +201,7 @@ ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_local_position_v1 \
 AUTO_ARG=false; [ "${AUTO:-0}" = "1" ] && AUTO_ARG=true
 echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en https://localhost:$PANEL_PORT/"
 ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
-  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" sala:="$SALA" posicion:="$POSICION" 2>&1 | tee "$LOG_DIR/ros.log" &
+  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" ${SALA:+sala:="$SALA"} posicion:="$POSICION" 2>&1 | tee "$LOG_DIR/ros.log" &
 PIDS+=($!)
 echo "📋 Logs en $LOG_DIR (gazebo.log, px4.log, agent.log, ros.log). Ctrl-C para cerrar todo."
 wait

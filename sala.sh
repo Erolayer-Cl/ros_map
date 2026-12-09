@@ -103,11 +103,11 @@ case "${1:-}" in
     PIDS+=($!)
     echo -n "⏳ Esperando a la Pixhawk por $puerto"
     for _ in $(seq 1 30); do
-      ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_status && break
+      timeout 10 ros2 topic list --no-daemon 2>/dev/null | grep -q /fmu/out/vehicle_status && break
       echo -n "."; sleep 1
     done
     echo
-    ros2 topic list 2>/dev/null | grep -q /fmu/out/vehicle_status \
+    timeout 10 ros2 topic list --no-daemon 2>/dev/null | grep -q /fmu/out/vehicle_status \
       || echo "⚠️  No llegan tópicos de PX4: revisar cable a TELEM2, UXRCE_DDS_CFG=102 y SER_TEL2_BAUD ($LOG_DIR/agent.log)"
     aviso_panel
     echo "🚁 El dron NO despega solo: apretar \"Mapear sala\" en el panel. Tener el control RC a mano."
