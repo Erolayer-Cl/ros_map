@@ -363,14 +363,8 @@ class GridPlanner:
         return out
 
 
-def path_lookahead(path, position_ne, lookahead):
-    """Punto del camino a `lookahead` metros por delante de la proyección del dron."""
-    if not path:
-        return None
-    if len(path) == 1:
-        return path[0]
-    pts = np.asarray(path, dtype=float)
-    pos = np.asarray(position_ne, dtype=float)
+def _project_on_path(pts, pos):
+    """Tramo `i` y fracción `t` del punto del camino más cercano al dron."""
     best_i, best_t, best_d = 0, 0.0, math.inf
     for i in range(len(pts) - 1):
         a, b = pts[i], pts[i + 1]
@@ -380,6 +374,17 @@ def path_lookahead(path, position_ne, lookahead):
         d = float(np.hypot(*(a + t * ab - pos)))
         if d < best_d:
             best_i, best_t, best_d = i, t, d
+    return best_i, best_t
+
+
+def path_lookahead(path, position_ne, lookahead):
+    """Punto del camino a `lookahead` metros por delante de la proyección del dron."""
+    if not path:
+        return None
+    if len(path) == 1:
+        return path[0]
+    pts = np.asarray(path, dtype=float)
+    best_i, best_t = _project_on_path(pts, np.asarray(position_ne, dtype=float))
     remaining = lookahead
     point = pts[best_i] + best_t * (pts[best_i + 1] - pts[best_i])
     i = best_i
@@ -393,3 +398,20 @@ def path_lookahead(path, position_ne, lookahead):
         point = seg_end
         i += 1
     return tuple(pts[-1])
+
+
+def path_remaining_length(path, position_ne):
+    """Metros que faltan por el camino, desde la proyección del dron hasta el
+    final, más lo que el dron está corrido del camino.
+
+    Sirve para medir el progreso: cuando el camino rodea una pared (volver al
+    despegue por la puerta), la distancia en línea recta al objetivo CRECE
+    aunque el dron avance bien, y la misión lo daba por trabado."""
+    pts = np.asarray(path, dtype=float)
+    pos = np.asarray(position_ne, dtype=float)
+    if len(pts) == 1:
+        return float(np.hypot(*(pts[0] - pos)))
+    i, t = _project_on_path(pts, pos)
+    point = pts[i] + t * (pts[i + 1] - pts[i])
+    rest = np.diff(np.vstack([point, pts[i + 1:]]), axis=0)
+    return float(np.hypot(*(point - pos)) + np.hypot(rest[:, 0], rest[:, 1]).sum())

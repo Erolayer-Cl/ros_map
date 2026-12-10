@@ -25,7 +25,7 @@ import numpy as np
 from uav_mission.avoidance import AvoidConfig, VfhAvoider, angle_diff, wrap_pi
 from uav_mission.exploration import (coverage, find_frontiers, lawnmower_waypoints,
                                      select_frontier)
-from uav_mission.planner import GridPlanner, path_lookahead
+from uav_mission.planner import GridPlanner, path_lookahead, path_remaining_length
 
 
 class State(IntEnum):
@@ -1240,6 +1240,11 @@ class MissionCore:
             if getattr(result, 'narrow', False):
                 self._narrow_until = now + float(self.p('plan.narrow_hold'))
             self._set_narrow(now < self._narrow_until)
+            if self._path_goal_id != request_id:
+                # Primer camino a este objetivo: el progreso pasa de medirse en
+                # línea recta a medirse por el camino (más largo); sin esto el
+                # cambio de medida parecía un retroceso.
+                self._progress_best = math.inf
             self._path = result.path
             self._path_goal_id = request_id
             self._plan_failures = 0
@@ -1277,6 +1282,15 @@ class MissionCore:
             cfg.corridor_mode = False
             self.log('info', 'fin del paso angosto: márgenes normales')
 
+    def _distance_to_go(self, pos, straight):
+        """Lo que falta para llegar: por el camino del A* si hay uno para este
+        objetivo, si no en línea recta. Con la línea recta, rodear una pared
+        para entrar por una puerta parecía "no avanzar" (Gazebo, vuelta al
+        despegue con la estéreo)."""
+        if self._path and self._path_goal_id == self._goal_id:
+            return path_remaining_length(self._path, pos[:2])
+        return straight
+
     def _step_navigation(self, now):
         goal = self._goal
         pos = self.position
@@ -1291,8 +1305,9 @@ class MissionCore:
             return
 
         # Progreso: un objetivo al que no nos acercamos en un buen rato no es alcanzable.
-        if dist < self._progress_best - self.p('nav.stuck_progress'):
-            self._progress_best = dist
+        to_go = self._distance_to_go(pos, dist)
+        if to_go < self._progress_best - self.p('nav.stuck_progress'):
+            self._progress_best = to_go
             self._progress_time = now
         elif now - self._progress_time > self.p('nav.stuck_timeout'):
             self._on_goal_failed(now, f'sin progreso en {self.p("nav.stuck_timeout"):.0f} s')

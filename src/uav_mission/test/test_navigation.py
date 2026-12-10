@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'uav_wal
 from uav_mission.avoidance import (AvoidConfig, VfhAvoider, braking_distance,  # noqa: E402
                                    max_safe_speed)
 from uav_mission.exploration import find_frontiers, lawnmower_waypoints  # noqa: E402
-from uav_mission.planner import GridPlanner, path_lookahead  # noqa: E402
+from uav_mission.planner import GridPlanner, path_lookahead, path_remaining_length  # noqa: E402
 from uav_wall_mapping.occupancy import GridSnapshot  # noqa: E402
 
 INF = float('inf')
@@ -257,6 +257,18 @@ class PlannerTest(unittest.TestCase):
         point = path_lookahead([(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], (9.0, 0.5), 3.0)
         self.assertAlmostEqual(point[0], 10.0, delta=0.05)
         self.assertAlmostEqual(point[1], 2.0, delta=0.05)
+
+    def test_remaining_length_grows_less_than_straight_line(self):
+        """Rodear para entrar por una puerta: la línea recta al objetivo crece,
+        lo que falta por el camino baja. El progreso se mide con lo segundo."""
+        path = [(0.0, 0.0), (0.0, 8.0), (-6.0, 8.0), (-6.0, 0.0)]
+        before, after = (0.0, 1.0), (0.0, 5.0)
+        goal = np.array(path[-1])
+        self.assertGreater(np.hypot(*(goal - after)), np.hypot(*(goal - before)))
+        self.assertAlmostEqual(path_remaining_length(path, before), 21.0, delta=0.01)
+        self.assertAlmostEqual(path_remaining_length(path, after), 17.0, delta=0.01)
+        # Corrido 1 m del camino: se suma lo que falta para volver a él.
+        self.assertAlmostEqual(path_remaining_length(path, (1.0, 5.0)), 18.0, delta=0.01)
 
 
 def door_snapshot(width):
