@@ -216,3 +216,31 @@ pero no se aleja).
 **Dónde:** `sala.py`, `mapper_core.py` (`_camera_blind`), `mission_core.py`
 (`_position_imprecise`), `mapper_tfluna.yaml`, `docs/pruebas-fisicas.md`,
 `docs/revision-casos-falla.md`.
+
+## 12. Todo en SITL (Gazebo) con el dron de hoy: tres errores
+
+**Qué:**
+1. **La cámara en marco óptico "miraba" 90° a la derecha**
+   (`SensorMount.heading_offset`, `geometry.py`). El mapper daba por visto y
+   por libre el costado; la misión, sin ver adelante, iba a 0.1 m/s o giraba
+   sin fin. Afectaba a la estéreo y a la RealSense (también en el dron real).
+   Por eso la estéreo mapeaba 14–64 % en Gazebo y la cámara del `ideal` (FLU) 84 %.
+2. **Dentro del margen de un obstáculo no giraba a buscar salida**
+   (`avoidance.py`): a 0.61 m de la caja todo quedaba tapado y el dron se
+   quedaba quieto; no volvía al despegue. Ahora gira si hay sectores sin ver.
+3. **Progreso**: cuenta acercarse en línea recta O por el camino del A*
+   (`mission_core._made_progress`). Sólo la recta: rodear para entrar por la
+   puerta parecía no avanzar. Sólo el camino: la U de QA 9e parecía retroceso.
+4. `config/sala.yaml`: `simulacion.dron` pasa a `actual_tfluna` (el dron que se
+   va a volar). `PROBAR.md`: los pasos para probarlo uno mismo.
+
+**Por qué:** el usuario quiere que todo funcione en SITL (Gazebo, sin Unreal)
+antes de volar.
+
+**Lección:** las pruebas offline usan nubes en FLU; nada probaba el marco
+óptico. El caso nuevo en `test_mapping.py` lo cubre.
+
+**Resultado:** unitarias + lazo cerrado OK; QA 65/72, 0 choques (igual).
+
+**Dónde:** `geometry.py`, `avoidance.py`, `mission_core.py`, `planner.py`
+(`path_remaining_length`), `PROBAR.md`.

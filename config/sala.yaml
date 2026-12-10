@@ -38,7 +38,7 @@ simulacion:
   # actual: el dron de hoy (estéreo pasiva IMX219-83, la nube por SGBM; sin
   #         textura no ve: paredes lisas) | actual_tfluna: + TF-Luna al frente
   # lidar: lidar 3D (referencia, mapa más limpio) | camara: sólo profundidad
-  dron: ideal
+  dron: actual_tfluna          # el dron de hoy + TF-Luna (lo que vas a volar)
   posicion: auto               # auto (flujo con ideal, visión con los demás) | vision | flujo | gps
   ventana: true                # false = Gazebo sin ventana
   arranque_automatico: true    # despega y mapea solo; false = esperar "Mapear sala"
