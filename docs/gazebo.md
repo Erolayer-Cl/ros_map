@@ -276,7 +276,8 @@ La estéreo PASIVA Waveshare IMX219-83 tal cual está en el dron. Modelo
 `x500_estereo`:
 
 - **Dos cámaras** `camera` de Gazebo, 640x480 en gris, 73° (1.274 rad), base
-  60 mm (izquierda en y = +0.03), 10 Hz, ruido de imagen. Gazebo las da ya
+  60 mm (izquierda en y = +0.03), 5 Hz (lo que procesa SGBM; con 10 Hz la mitad
+  de los cuadros se dibujaba para nada y la sim iba a 0.75x en vez de 0.90x), ruido de imagen. Gazebo las da ya
   rectificadas (pinhole ideal).
 - **`stereo_node`** (`uav_wall_mapping`, necesita `python3-opencv`): disparidad
   OpenCV SGBM → `/stereo/points2` en el marco óptico de la izquierda, lo mismo
@@ -397,3 +398,17 @@ Panel al terminar el vuelo en Gazebo (`SENSOR=lidar`, `POSICION=vision`):
 - **Gazebo va lento** (factor de tiempo real < 1 en `gz sim` o en el panel de
   Gazebo): PX4 va en lockstep así que es seguro, sólo más lento. Sin GPU usar
   `HEADLESS=1`.
+- **WSL2: render por software aunque haya GPU (render por GPU)**: Mesa no
+  elige solo el driver d3d12 de WSLg y Gazebo dibuja las cámaras en la CPU con
+  llvmpipe (2026-12, RTX 4060 al 0 %, `gz sim` ~450 % de CPU y la estéreo a
+  ~0.6x del tiempo real). El script le pasa a `gz sim`
+  `GALLIUM_DRIVER=d3d12`, `MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA` y
+  `/usr/lib/wsl/lib` en `LD_LIBRARY_PATH` cuando existe `/dev/dxg`, y a los 15 s
+  dice qué render quedó ("🎮 GPU" o "⚠️ SOFTWARE"). Si Ogre2 falla con d3d12
+  (Gazebo no arranca o las cámaras salen negras): `GZ_RENDER=cpu`. Medirlo:
+  `stereo_node` informa cada 10 s "simulación a N x del tiempo real"; `nvidia-smi`
+  tiene que mostrar uso. Con GPU el límite pasa a ser la espera del render:
+  Gazebo frena la física hasta que la GPU entrega cada cuadro de sensor
+  (en WSL2 por la traducción d3d12), así que cuenta cuántos cuadros por segundo
+  se dibujan, no la CPU. Medido con `actual_tfluna` en el caso 15: cámaras a
+  10 Hz 0.75x, a 5 Hz 0.90x; sin ventana apenas cambia (+0.05x).

@@ -43,10 +43,9 @@ import time
 
 import numpy as np
 import rclpy
+import rclpy.executors  # ExternalShutdownException en main()
 from geometry_msgs.msg import Point, TransformStamped
 from nav_msgs.msg import OccupancyGrid
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
@@ -60,7 +59,7 @@ from uav_map_msgs.msg import ObstacleSectors, Wall as WallMsg, WallArray
 from uav_wall_mapping.cloud import (classify_range, laserscan_to_xyz, pointcloud2_to_xyz,
                                     xyz_to_pointcloud2_data)
 from uav_wall_mapping.export import WALL_COLORS, save_map_bundle
-from uav_wall_mapping.guard import GuardedNodeMixin
+from uav_wall_mapping.guard import GuardedNodeMixin, spin_lanes
 from uav_wall_mapping.geometry import SensorMount, ned_to_enu, px4_quat_to_enu_flu
 from uav_wall_mapping.mapper_core import MapperConfig, WallMapper
 from uav_wall_mapping.pose_buffer import PoseBuffer
@@ -165,8 +164,10 @@ class MapperNode(GuardedNodeMixin, Node):
         self._sensor_ever = False
         self._map_pub_count = 0
 
-        heavy = MutuallyExclusiveCallbackGroup()   # extracción de paredes y guardado
-        sensors = MutuallyExclusiveCallbackGroup()
+        # Carriles (guard.spin_lanes): lo pesado (paredes, mapa, guardar) y los sensores
+        # corren cada uno en su hilo; PX4 y los sectores en el del nodo principal.
+        heavy = self.lane('pesado')
+        sensors = self.lane('sensores')
 
         self.create_subscription(VehicleLocalPosition, p('px4.local_position_topic').value,
                                  self._on_position, PX4_QOS)
@@ -772,10 +773,8 @@ class MapperNode(GuardedNodeMixin, Node):
 def main(args=None):
     rclpy.init(args=args)
     node = MapperNode()
-    executor = MultiThreadedExecutor(num_threads=3)
-    executor.add_node(node)
     try:
-        executor.spin()
+        spin_lanes(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

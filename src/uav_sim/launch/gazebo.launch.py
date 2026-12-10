@@ -75,7 +75,10 @@ def _stereo_sensors(sim_time):
              output='screen',
              parameters=[dict(sim_time, left_topic='/stereo/left/image_raw',
                               right_topic='/stereo/right/image_raw',
-                              left_info_topic='/stereo/left/camera_info', baseline=0.06)]),
+                              left_info_topic='/stereo/left/camera_info', baseline=0.06,
+                              # Las cámaras del modelo ya van a 5 Hz (lo que da SGBM): el
+                              # tope por reloj de pared sólo descartaba cuadros con jitter.
+                              max_rate=10.0)]),
     ]
 
 

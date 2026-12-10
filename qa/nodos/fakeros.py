@@ -273,7 +273,8 @@ class Client:
 
 
 class Node:
-    def __init__(self, name):
+    def __init__(self, name, **kw):
+        # **kw: los nodos de carril (guard.lane) pasan namespace, parameter_overrides...
         self._name = name
         self._params = {}
         self._overrides = OVERRIDES.get(name, {})
@@ -338,6 +339,9 @@ class _Parameter:
         'NOT_SET', 'BOOL', 'INTEGER', 'DOUBLE', 'STRING', 'BYTE_ARRAY', 'BOOL_ARRAY',
         'INTEGER_ARRAY', 'DOUBLE_ARRAY', 'STRING_ARRAY')})
 
+    def __init__(self, name=None, type_=None, value=None):
+        self.name, self.type_, self.value = name, type_, value
+
 
 def spin_for(seconds, dt=0.01):
     end = CLOCK.t + seconds
@@ -383,7 +387,7 @@ def install():
 
         def shutdown(self):
             pass
-    rclpy.executors = mod('rclpy.executors', MultiThreadedExecutor=_Ex,
+    rclpy.executors = mod('rclpy.executors', MultiThreadedExecutor=_Ex, SingleThreadedExecutor=_Ex,
                           ExternalShutdownException=type('ExternalShutdownException', (Exception,), {}))
     rclpy.callback_groups = mod('rclpy.callback_groups',
                                 MutuallyExclusiveCallbackGroup=lambda: None,

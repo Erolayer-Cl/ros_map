@@ -8,10 +8,31 @@ Bitácora de avance; se actualiza en cada paso. Rama `ccr-88dfc3da-9dyrez`.
 |---|---|
 | 1. Gazebo renderiza en la GPU (WSL2, d3d12) | ✅ hecho y medido |
 | 2. Cámaras de la estéreo a 5 Hz | ✅ hecho y medido |
-| 3. Ejecutor de rclpy más barato ("carriles") | 🔧 escrito, falta probar |
-| 4. Panel sin `vehicle_attitude` | 🔧 escrito, falta probar |
-| 5. Extracción de paredes más rápida | ⏳ pendiente |
-| 6. Vuelo completo en Gazebo para validar | ⏳ pendiente |
+| 3. Ejecutor de rclpy más barato ("carriles") | ✅ hecho, probado en Gazebo |
+| 4. Panel sin `vehicle_attitude` | ✅ hecho |
+| 5. `./sala.sh parar` cierra un `mission_node` colgado | ✅ hecho |
+| 6. Mapper: perfilar con nubes reales y optimizar | 🔧 en curso |
+
+## Resultado del paso 3 (vuelo completo en Gazebo, casa 15, estéreo + TF-Luna)
+
+Mapeo completo 87 %, guardó el mapa, volvió y aterrizó (`DONE`). Sim a 0.88x.
+
+| Nodo | CPU antes | CPU ahora |
+|---|---|---|
+| misión | 79 % | **26 %** |
+| panel | 75 % | **6 %** |
+| mapper | 87 % | 102 % (ver abajo) |
+
+El mapper no bajó porque ahora es cálculo de verdad: la sim va más rápido (más
+nubes por segundo) y cada nube del estéreo tiene ~17 000 puntos. Es el
+siguiente objetivo.
+
+Pruebas: `TODOS=1 ./run_tests.sh` OK (unitarias, fuzzer 29/29, nodos con
+basura en vuelo, 17 escenarios).
+
+**Para hacer a mano:** quedó vivo un `mission_node` de un vuelo anterior (el
+`./sala.sh sitl` de las 15:30 sigue en su terminal). Cerrarlo con Ctrl-C en esa
+terminal o `./sala.sh parar` (ahora también lo cierra).
 
 ## Lo medido
 

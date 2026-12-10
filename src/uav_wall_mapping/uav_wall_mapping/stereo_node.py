@@ -61,7 +61,8 @@ class StereoNode(GuardedNodeMixin, Node):
         self._last = 0.0
         self._count = 0
         self._points = 0
-        self.pub = self.create_publisher(PointCloud2, p('points_topic'), qos_profile_sensor_data)
+        self._report_wall = None
+        self.pub =self.create_publisher(PointCloud2, p('points_topic'), qos_profile_sensor_data)
         self.create_subscription(CameraInfo, p('left_info_topic'), self._on_info,
                                  qos_profile_sensor_data)
         self.create_subscription(Image, p('left_topic'), self._on_left, qos_profile_sensor_data)
@@ -141,9 +142,16 @@ class StereoNode(GuardedNodeMixin, Node):
         self._points += len(pts)
 
     def _report(self):
+        # El timer va en el reloj del nodo (simulado con use_sim_time): 10 s de
+        # él contra el reloj de pared da cuánto más lenta va la simulación.
+        wall = time.monotonic()
+        rtf = ''
+        if self._report_wall is not None and wall > self._report_wall:
+            rtf = f' (simulación a {10.0 / (wall - self._report_wall):.2f}x del tiempo real)'
+        self._report_wall = wall
         if self._count:
             self.get_logger().info(f'estéreo: {self._count} nubes en 10 s, '
-                                   f'{self._points // self._count} puntos por nube')
+                                   f'{self._points // self._count} puntos por nube{rtf}')
         elif self._info is None:
             self.get_logger().warn('estéreo: no llega camera_info', throttle_duration_sec=30.0)
         self._count = self._points = 0

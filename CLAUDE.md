@@ -148,6 +148,12 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   donde el dron entra (`creep_min_travel`); su tope de velocidad no se
   recalcula con `stop_distance` (daba 0 y el dron quedaba quieto).
 
+- Ejecutor: los nodos giran con `guard.spin_lanes()` y separan lo pesado con
+  `self.lane('nombre')` como `callback_group=`. No volver a
+  `MultiThreadedExecutor`: gasta ~85 % de un núcleo sólo en despachar /clock y
+  `vehicle_attitude` (250 Hz); con carriles, misión 79→26 % y panel 75→6 %
+  (docs/optimizacion-2026-12.md). Un carril es un nodo `<nodo>_<nombre>` sin
+  argumentos globales (si no, el `__node:=` del launch le pone el mismo nombre).
 - Hardening (docs/hardening.md): NaN es "no sé", nunca "libre" (`inf` sí es
   libre). Todo nodo hereda `GuardedNodeMixin` ANTES que `Node` (una excepción
   en un callback de rclpy mata el nodo en vuelo). Ningún setpoint sale sin
@@ -200,6 +206,8 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
     siempre deja fantasmas de lo que se mueve (QA 7a/7c/7d).
   - No agregar histéresis al debounce del desvío: se probó para el cable y
     produjo un choque con ráfagas (QA 6e).
+  - `nav.max_yaw_rate` se queda en 0.8: con 1.2 la estéreo choca en QA 9g y
+    9i tarda 36 s más (2026-12; no acelera el mapeo).
   - `no_hit_free_range` del lidar se queda en 6 m: con 15 m se borraba el rastro
     de lo que se movió (QA 7b) pero aparecieron 2 choques (1f, 5f).
   - El espacio por el que pasó el dron se da por conocido (`traversed_radius`,

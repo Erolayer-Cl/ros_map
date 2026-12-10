@@ -13,6 +13,14 @@ bug en un caso raro no puede valer eso.
 excepción se registra (con la traza la primera vez, después contada y
 limitada a una línea cada 5 s por callback) y el ejecutor sigue. Los servicios
 responden `success = False` con el error en vez de colgar al cliente.
+
+Carriles (`lane()` + `spin_lanes()`): reemplazo de `MultiThreadedExecutor` +
+`MutuallyExclusiveCallbackGroup`. El ejecutor multihilo de rclpy gasta ~85 %
+de un núcleo sólo en despachar /clock y un tópico de 250 Hz (medido 2026-12);
+un `SingleThreadedExecutor` por hilo hace lo mismo con ~5 % cada uno. Cada
+carril es un nodo auxiliar con su propio ejecutor de un hilo: lo que antes
+era un grupo mutuamente excluyente (p. ej. la extracción de paredes) sigue
+corriendo aparte y sin bloquear al resto.
 """
 
 import threading
@@ -68,8 +76,48 @@ class CallbackGuard:
         return guarded
 
 
+class Lane:
+    """Carril de callbacks: un nodo auxiliar que gira en su propio hilo (ver `spin_lanes`)."""
+
+    def __init__(self, name, node):
+        self.name = name
+        self.node = node
+
+
 class GuardedNodeMixin:
     """Mezclar ANTES de `rclpy.node.Node`: `class MiNodo(GuardedNodeMixin, Node)`."""
+
+    def lane(self, name):
+        """Un carril nuevo, para pasar como `callback_group=` (en lugar de un
+        `MutuallyExclusiveCallbackGroup`). Los callbacks de un carril corren de a
+        uno, en paralelo con los del nodo principal y los de otros carriles."""
+        from rclpy.node import Node
+        from rclpy.parameter import Parameter
+        try:
+            sim = bool(self.get_parameter('use_sim_time').value)
+        except Exception:  # noqa: BLE001 - sin el parámetro: reloj del sistema
+            sim = False
+        node = Node(f'{self.get_name()}_{name}',
+                    namespace=getattr(self, 'get_namespace', lambda: '/')(),
+                    # Sin los argumentos del launch: `-r __node:=...` le pondría el
+                    # mismo nombre que al principal. Los parámetros quedan en el principal.
+                    use_global_arguments=False,
+                    start_parameter_services=False,
+                    parameter_overrides=[Parameter('use_sim_time', Parameter.Type.BOOL, sim)])
+        lane = Lane(name, node)
+        self.__dict__.setdefault('_lanes', []).append(lane)
+        return lane
+
+    def lanes(self):
+        return list(self.__dict__.get('_lanes', []))
+
+    @staticmethod
+    def _lane_target(kwargs):
+        group = kwargs.get('callback_group')
+        if isinstance(group, Lane):
+            del kwargs['callback_group']
+            return group.node
+        return None
 
     def _guard_log(self, text):
         try:
@@ -89,14 +137,77 @@ class GuardedNodeMixin:
 
     def create_subscription(self, msg_type, topic, callback, *args, **kwargs):
         guard = self._make_guard(f'la suscripción a {topic}')
-        return super().create_subscription(msg_type, topic, guard.wrap(callback), *args, **kwargs)
+        target = self._lane_target(kwargs)
+        create = target.create_subscription if target else super().create_subscription
+        return create(msg_type, topic, guard.wrap(callback), *args, **kwargs)
 
     def create_timer(self, timer_period_sec, callback, *args, **kwargs):
         name = getattr(callback, '__name__', 'timer')
         guard = self._make_guard(f'el timer {name}')
-        return super().create_timer(timer_period_sec, guard.wrap(callback), *args, **kwargs)
+        target = self._lane_target(kwargs)
+        create = target.create_timer if target else super().create_timer
+        return create(timer_period_sec, guard.wrap(callback), *args, **kwargs)
 
     def create_service(self, srv_type, srv_name, callback, *args, **kwargs):
         guard = self._make_guard(f'el servicio {srv_name}')
-        return super().create_service(srv_type, srv_name, guard.wrap(callback, service=True),
-                                      *args, **kwargs)
+        target = self._lane_target(kwargs)
+        create = target.create_service if target else super().create_service
+        return create(srv_type, srv_name, guard.wrap(callback, service=True), *args, **kwargs)
+
+    def create_client(self, srv_type, srv_name, *args, **kwargs):
+        target = self._lane_target(kwargs)
+        create = target.create_client if target else super().create_client
+        return create(srv_type, srv_name, *args, **kwargs)
+
+
+def spin_lanes(node, join_timeout=2.0):
+    """Gira `node` (en este hilo) y cada carril suyo (un hilo cada uno), todos
+    con `SingleThreadedExecutor`. Reemplaza a `MultiThreadedExecutor.spin()`.
+
+    Sale como salía aquel: con la excepción de `spin` (Ctrl-C,
+    `ExternalShutdownException`). Si un carril se cae por algo que no es un
+    callback (esos los ataja el guard), se corta todo y se relanza su
+    excepción: un nodo a medias no puede seguir como si nada.
+    """
+    import threading as _threading
+    from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+
+    main = SingleThreadedExecutor()
+    main.add_node(node)
+    failures = []
+    runs = []
+
+    def run(lane, executor):
+        try:
+            executor.spin()
+        except ExternalShutdownException:
+            pass
+        except BaseException as exc:  # noqa: BLE001 - se relanza en el hilo principal
+            failures.append(exc)
+            try:
+                node.get_logger().error(f'el carril {lane.name} se cayó: {exc!r}')
+            except Exception:  # noqa: BLE001
+                pass
+            main.shutdown(timeout_sec=0.0)
+
+    for lane in getattr(node, 'lanes', lambda: [])():
+        executor = SingleThreadedExecutor()
+        executor.add_node(lane.node)
+        thread = _threading.Thread(target=run, args=(lane, executor),
+                                   name=f'carril-{lane.name}', daemon=True)
+        runs.append((lane, executor, thread))
+        thread.start()
+    try:
+        main.spin()
+        if failures:
+            raise failures[0]
+    finally:
+        for lane, executor, thread in runs:
+            executor.shutdown(timeout_sec=0.0)
+        for lane, executor, thread in runs:
+            thread.join(join_timeout)
+            try:
+                lane.node.destroy_node()
+            except Exception:  # noqa: BLE001
+                pass
+        main.shutdown(timeout_sec=0.0)

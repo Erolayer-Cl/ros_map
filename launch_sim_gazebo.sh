@@ -10,6 +10,7 @@
 #   SENSOR=camara ./launch_sim_gazebo.sh           # x500_depth: cámara de profundidad al frente
 #   ESCENARIO=06_habitacion ./launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
 #   HEADLESS=1 ./launch_sim_gazebo.sh              # sin ventana de Gazebo (sólo servidor)
+#   GZ_RENDER=cpu ./launch_sim_gazebo.sh           # render por software (si d3d12 falla en WSL2)
 #   AUTO=1 ./launch_sim_gazebo.sh                  # la misión de mapeo arranca sola
 #   POSICION=gps ./launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión;
 #                                                  # con SENSOR=ideal, flujo óptico)
@@ -145,9 +146,20 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # --- 2. Gazebo ---
+# Render por GPU en WSL2: Mesa no elige solo el driver d3d12 de WSLg y cae a
+# llvmpipe (software). Con las cámaras de la estéreo eso dejaba la simulación
+# a ~0.6x del tiempo real (2026-12, RTX 4060 al 0 %). GZ_RENDER=cpu lo deja en
+# software por si Ogre2 falla con d3d12.
+# Sólo para gz sim (PX4 y ROS no las necesitan).
+GZ_ENV=()
+if [ "${GZ_RENDER:-gpu}" != "cpu" ] && [ -e /dev/dxg ] && [ -e /usr/lib/wsl/lib/libd3d12.so ]; then
+  GZ_ENV=(GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"
+          MESA_D3D12_DEFAULT_ADAPTER_NAME="${MESA_D3D12_DEFAULT_ADAPTER_NAME:-NVIDIA}"
+          LD_LIBRARY_PATH="/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+fi
 GZ_ARGS=(-r)
 if [ "${HEADLESS:-0}" = "1" ]; then GZ_ARGS+=(-s --headless-rendering); fi
-gz sim "${GZ_ARGS[@]}" "$WORLD_SDF" > "$LOG_DIR/gazebo.log" 2>&1 &
+env ${GZ_ENV[@]+"${GZ_ENV[@]}"} gz sim "${GZ_ARGS[@]}" "$WORLD_SDF" > "$LOG_DIR/gazebo.log" 2>&1 &
 PIDS+=($!)
 echo -n "⏳ Esperando a Gazebo"
 for _ in $(seq 1 60); do
@@ -156,6 +168,22 @@ for _ in $(seq 1 60); do
 done
 echo
 gz topic -l 2>/dev/null | grep -q "/world/$WORLD/clock" || { echo "❌ Gazebo no arrancó: $LOG_DIR/gazebo.log"; exit 1; }
+
+# Qué render quedó. El servidor dibuja las cámaras y carga el driver recién
+# cuando aparece la primera (después de que PX4 crea el dron): se mira al final.
+report_render() {
+  local pid
+  pid=$(pgrep -f "gz sim server" | head -1 || true)
+  [ -n "$pid" ] && [ -r "/proc/$pid/maps" ] || return 0
+  if grep -q libd3d12 "/proc/$pid/maps"; then
+    echo "🎮 Gazebo renderiza en la GPU (d3d12)"
+  elif grep -q libnvidia-glcore "/proc/$pid/maps"; then
+    echo "🎮 Gazebo renderiza en la GPU (NVIDIA)"
+  elif grep -q libgallium "/proc/$pid/maps"; then
+    echo "⚠️  Gazebo renderiza por SOFTWARE (llvmpipe): la simulación va a ir más lenta que el"
+    echo "    tiempo real (las cámaras se dibujan en la CPU). Ver docs/gazebo.md §7."
+  fi
+}
 
 # --- 3. agente uXRCE-DDS ---
 "$AGENT" udp4 -p 8888 > "$LOG_DIR/agent.log" 2>&1 &
@@ -207,6 +235,7 @@ if [ "${STACK:-1}" = "0" ]; then
     > "$LOG_DIR/ros.log" 2>&1 &
   PIDS+=($!)
   echo "🧪 Sin stack (STACK=0). En otra terminal: PX4_SITL=1 ./sala.sh hitl <etapa>"
+  (sleep 15; report_render) &
   wait
   exit 0
 fi
@@ -215,4 +244,5 @@ ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
   auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" ${SALA:+sala:="$SALA"} posicion:="$POSICION" 2>&1 | tee "$LOG_DIR/ros.log" &
 PIDS+=($!)
 echo "📋 Logs en $LOG_DIR (gazebo.log, px4.log, agent.log, ros.log). Ctrl-C para cerrar todo."
+(sleep 15; report_render) &
 wait

@@ -27,10 +27,9 @@ import threading
 
 import numpy as np
 import rclpy
+import rclpy.executors  # ExternalShutdownException en main()
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -43,7 +42,7 @@ from uav_map_msgs.msg import MissionStatus, ObstacleSectors, WallArray
 
 from uav_mission.mission_core import DEFAULTS, FLYING_STATES, MissionCore, MissionType, State
 from uav_mission.planner import PlanResult
-from uav_wall_mapping.guard import GuardedNodeMixin
+from uav_wall_mapping.guard import GuardedNodeMixin, spin_lanes
 from uav_wall_mapping.occupancy import GridSnapshot
 
 NAN = float('nan')
@@ -96,9 +95,11 @@ class MissionNode(GuardedNodeMixin, Node):
         self.planner = self.core.make_planner()
         self._auto_done = False
 
-        control = MutuallyExclusiveCallbackGroup()
-        planning = MutuallyExclusiveCallbackGroup()
-        inputs = MutuallyExclusiveCallbackGroup()
+        # Carriles (guard.spin_lanes): el lazo de control y el A* corren cada uno
+        # en su hilo; entradas, servicios y clientes en el del nodo principal.
+        control = self.lane('control')
+        planning = self.lane('plan')
+        inputs = None
 
         self.pub_offboard = self.create_publisher(OffboardControlMode, '/fmu/in/offboard_control_mode', 10)
         self.pub_setpoint = self.create_publisher(TrajectorySetpoint, '/fmu/in/trajectory_setpoint', 10)
@@ -452,10 +453,8 @@ class MissionNode(GuardedNodeMixin, Node):
 def main(args=None):
     rclpy.init(args=args)
     node = MissionNode()
-    executor = MultiThreadedExecutor(num_threads=3)
-    executor.add_node(node)
     try:
-        executor.spin()
+        spin_lanes(node)
     except BaseException as exc:
         # Se atrapa todo a propósito: si el nodo muere por lo que sea, el dron
         # sigue armado en el aire y hay que bajarlo (lección del repo de referencia).
@@ -466,7 +465,6 @@ def main(args=None):
         if not isinstance(exc, (KeyboardInterrupt, rclpy.executors.ExternalShutdownException)):
             raise
     finally:
-        executor.shutdown()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

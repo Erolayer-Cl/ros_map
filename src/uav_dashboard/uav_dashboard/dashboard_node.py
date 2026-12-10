@@ -10,7 +10,8 @@ estado de la misión, y botones que llaman a los servicios de siempre
 
 Entradas: `/map` (OccupancyGrid ENU), `/walls` (WallArray NED),
 `/mission/status`, `/mission/path` (Path ENU), `/obstacles/sectors`,
-`/fmu/out/vehicle_local_position_v1` y `/fmu/out/vehicle_attitude` (pose).
+`/fmu/out/vehicle_local_position_v1` (pose y rumbo: `heading`, 50 Hz; no se
+escucha `vehicle_attitude`, que PX4 manda sin límite de ritmo, ~250 Hz).
 
 Parámetros: `host` (0.0.0.0), `port` (8443), `https` (true: certificado
 autofirmado que se crea solo, ver `certs.py`), `cert_dir`, `token` ('' = se
@@ -25,19 +26,18 @@ import threading
 
 import numpy as np
 import rclpy
+import rclpy.executors  # ExternalShutdownException en main()
 from nav_msgs.msg import OccupancyGrid, Path
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
 
-from px4_msgs.msg import EstimatorStatusFlags, VehicleAttitude, VehicleLocalPosition
+from px4_msgs.msg import EstimatorStatusFlags, VehicleLocalPosition
 from uav_map_msgs.msg import MissionStatus, ObstacleSectors, WallArray
 
 from uav_dashboard.certs import DEFAULT_DIR as DEFAULT_CERT_DIR, ensure_certificate
 from uav_dashboard.dashboard_core import COMMANDS, DashboardServer, DashboardState
-from uav_wall_mapping.guard import GuardedNodeMixin
+from uav_wall_mapping.guard import GuardedNodeMixin, spin_lanes
 
 PX4_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
                      history=HistoryPolicy.KEEP_LAST, depth=5)
@@ -53,12 +53,6 @@ STATUS_FIELDS = ('state', 'state_name', 'mission_type', 'message', 'waypoint_ind
                  'frontiers', 'goals_reached', 'walls_flat', 'walls_irregular', 'obstacles')
 
 
-def yaw_from_px4_q(q):
-    """Rumbo NED (rad, 0 = norte, + hacia el este) del cuaternión de PX4 (w, x, y, z)."""
-    w, x, y, z = (float(v) for v in q)
-    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
-
-
 class DashboardNode(GuardedNodeMixin, Node):
 
     def __init__(self):
@@ -72,7 +66,6 @@ class DashboardNode(GuardedNodeMixin, Node):
         d('allow_commands', True)
         d('service_timeout', 5.0)
         d('px4.local_position_topic', '/fmu/out/vehicle_local_position_v1')
-        d('px4.attitude_topic', '/fmu/out/vehicle_attitude')
         d('info.source', 'ROS 2')
         d('info.scenario', '')
         d('info.sensor', '')
@@ -88,11 +81,10 @@ class DashboardNode(GuardedNodeMixin, Node):
                             sensor=p('info.sensor') or None, position=p('info.position') or None,
                             stage=p('info.stage') or None,
                             area=area if len(area) == 4 else None)
-        self._yaw = None
         self._armed = None
         self._home_d = None
 
-        inputs = MutuallyExclusiveCallbackGroup()
+        inputs = None   # todo en un solo SingleThreadedExecutor (guard.spin_lanes)
         self.create_subscription(OccupancyGrid, '/map', self._on_map, MAP_QOS, callback_group=inputs)
         self.create_subscription(WallArray, '/walls', self._on_walls, MAP_QOS, callback_group=inputs)
         self.create_subscription(MissionStatus, '/mission/status', self._on_status, 10,
@@ -104,11 +96,9 @@ class DashboardNode(GuardedNodeMixin, Node):
                                  PX4_QOS, callback_group=inputs)
         self.create_subscription(EstimatorStatusFlags, p('px4.estimator_flags_topic'), self._on_flags,
                                  PX4_QOS, callback_group=inputs)
-        self.create_subscription(VehicleAttitude, p('px4.attitude_topic'), self._on_attitude, PX4_QOS,
-                                 callback_group=inputs)
 
         # Los clientes se llaman desde el hilo HTTP; el ejecutor (otro hilo) completa el future.
-        clients = ReentrantCallbackGroup()
+        clients = None
         self._cmd_clients = {name: self.create_client(Trigger, service, callback_group=clients)
                          for name, (_, service) in COMMANDS.items()}
 
@@ -164,8 +154,7 @@ class DashboardNode(GuardedNodeMixin, Node):
     def _on_position(self, msg):
         if not (msg.xy_valid and msg.z_valid):
             return
-        yaw = self._yaw if self._yaw is not None else (
-            float(msg.heading) if math.isfinite(float(msg.heading)) else None)
+        yaw = float(msg.heading) if math.isfinite(float(msg.heading)) else None
         self.state.update_pose(float(msg.x), float(msg.y), float(msg.z), yaw)
 
     def _on_flags(self, msg):
@@ -173,11 +162,6 @@ class DashboardNode(GuardedNodeMixin, Node):
             {name: bool(getattr(msg, name)) for name in
              ('cs_ev_pos', 'cs_ev_vel', 'cs_opt_flow', 'cs_gnss_pos', 'cs_gnss_vel',
               'cs_inertial_dead_reckoning', 'cs_in_air')})
-
-    def _on_attitude(self, msg):
-        yaw = yaw_from_px4_q(msg.q)
-        if math.isfinite(yaw):
-            self._yaw = yaw
 
     # ---------------- órdenes (desde el hilo HTTP) ----------------
     def _command(self, name):
@@ -210,10 +194,8 @@ class DashboardNode(GuardedNodeMixin, Node):
 def main(args=None):
     rclpy.init(args=args)
     node = DashboardNode()
-    executor = MultiThreadedExecutor(num_threads=3)
-    executor.add_node(node)
     try:
-        executor.spin()
+        spin_lanes(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

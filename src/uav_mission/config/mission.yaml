@@ -27,7 +27,7 @@
       max_tracking_error: 0.75 # m de la referencia (KR: 0.75): frenar tracking_brake_sec (0 = off)
       tracking_brake_sec: 1.0
       yaw_mode: travel         # travel (mirar hacia donde va: obligatorio con cámara) | goal | fixed
-      max_yaw_rate: 0.8
+      max_yaw_rate: 0.8        # rad/s. Con 1.2 (2026-12) la estéreo choca en QA 9g y 9i tarda 36 s más
       use_planner: true        # A* sobre el mapa: resuelve trampas en U y pasillos
       replan_period: 1.0
       path_lookahead: 2.5

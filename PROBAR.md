@@ -42,6 +42,9 @@ Cortar: **Ctrl-C** (aterriza primero) o `./sala.sh parar`.
 
 - Logs: `/tmp/ros_map_gazebo/` (`ros.log` = misión y mapper, `px4.log`).
 - Revisar la config sin volar: `./sala.sh revisar`.
+- Va lento: en la consola tiene que salir "🎮 Gazebo renderiza en la GPU";
+  `ros.log` dice "simulación a N x del tiempo real" (tiene que ser ~1.0).
+  Con "⚠️ SOFTWARE" o < 1: `simulacion.ventana: false` y docs/gazebo.md §7.
 - Más detalle: [docs/gazebo.md](docs/gazebo.md) (§7 problemas comunes).
 
 Unreal no hace falta (quedó aparte en `extras/unreal/`).
