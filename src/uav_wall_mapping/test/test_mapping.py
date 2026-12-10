@@ -44,6 +44,18 @@ class GeometryTest(unittest.TestCase):
         world, _ = mount.to_world([[1.0, 0.5, 4.0]], (0.0, 0.0, 0.0), quat_from_yaw(0.0))
         np.testing.assert_allclose(world[0], [4.0, 1.0, 0.5], atol=1e-9)
 
+    def test_heading_offset_is_where_the_sensor_looks(self):
+        """Una cámara en marco óptico mira por su z: el rumbo tiene que dar la
+        nariz (0), no la derecha (90°, el error que frenaba la estéreo)."""
+        cases = {('optical', (0.0, 0.0, 0.0)): 0.0,
+                 ('flu', (0.0, 0.0, 0.0)): 0.0,
+                 ('frd', (0.0, 0.0, 0.0)): 0.0,
+                 ('optical', (0.0, 0.0, 90.0)): math.pi / 2,
+                 ('flu', (0.0, 0.0, -90.0)): -math.pi / 2}
+        for (axes, rpy), expected in cases.items():
+            mount = SensorMount(rpy_deg=rpy, axes=axes)
+            self.assertAlmostEqual(mount.heading_offset(), expected, places=6, msg=(axes, rpy))
+
     def test_mount_offset_rotates_with_vehicle(self):
         mount = SensorMount(position_frd=(0.5, 0.0, 0.0), axes='frd')
         _, origin = mount.to_world(np.zeros((0, 3)), (0.0, 0.0, 0.0), quat_from_yaw(math.pi / 2))

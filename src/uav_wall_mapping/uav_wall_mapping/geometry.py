@@ -36,6 +36,14 @@ AXES_TO_FRD = {
                          [0.0, 1.0, 0.0]]),
 }
 
+# Hacia dónde mira el sensor, en sus ejes nativos: x en FLU/FRD, z en el marco
+# óptico de una cámara (x es la DERECHA de la imagen).
+AXES_FORWARD = {
+    'frd': np.array([1.0, 0.0, 0.0]),
+    'flu': np.array([1.0, 0.0, 0.0]),
+    'optical': np.array([0.0, 0.0, 1.0]),
+}
+
 
 def wrap_pi(angle):
     """Normaliza un ángulo al rango [-pi, pi]."""
@@ -156,8 +164,14 @@ class SensorMount:
         return pts @ self.rotation.T + self.position_frd
 
     def heading_offset(self):
-        """Rumbo del eje del sensor respecto de la nariz del dron (rad)."""
-        return math.atan2(self.rotation[1, 0], self.rotation[0, 0])
+        """Rumbo del eje del sensor respecto de la nariz del dron (rad).
+
+        Con el eje x nativo una cámara en marco óptico salía mirando 90° a la
+        derecha: el mapper marcaba como "visto" y tallaba libre el costado, y
+        la misión, sin ver hacia adelante, avanzaba a 0.1 m/s o giraba sin fin
+        (Gazebo, estéreo; afecta también a la RealSense)."""
+        forward = self.rotation @ AXES_FORWARD[self.axes]
+        return math.atan2(forward[1], forward[0])
 
     def origin_world(self, position_ned, q_body_to_ned):
         return quat_to_rot(q_body_to_ned) @ self.position_frd + np.asarray(position_ned, dtype=float)
