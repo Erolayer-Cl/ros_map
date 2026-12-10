@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'uav_wall_mapping'))
 
-from uav_mission.avoidance import (AvoidConfig, VfhAvoider, braking_distance,  # noqa: E402
+from uav_mission.avoidance import (AvoidConfig, VfhAvoider, angle_diff, braking_distance,  # noqa: E402
                                    max_safe_speed)
 from uav_mission.exploration import find_frontiers, lawnmower_waypoints  # noqa: E402
 from uav_mission.planner import GridPlanner, path_lookahead, path_remaining_length  # noqa: E402
@@ -41,6 +41,29 @@ class AvoidanceTest(unittest.TestCase):
         cmd = self.avoider.update(ranges, 0.0, 10.0, 0.0)
         self.assertTrue(cmd.deviated)
         self.assertGreater(abs(cmd.direction), math.radians(35))
+
+    def _inside_box_margin(self):
+        """Sectores medidos en Gazebo (casa 15, estéreo): la caja a 0.61 m al
+        sur, la pared este a 1.5 m y el tabique a 2.4 m al norte."""
+        ranges = free_sectors()
+        ranges[37] = 0.61                       # 185°: la caja
+        ranges[40:49] = 0.8                     # 200-240°: su esquina
+        ranges[14:22] = 1.5                     # 70-105°: pared este
+        ranges[66:72] = 2.4
+        ranges[0:7] = 2.4                       # norte: tabique
+        return ranges
+
+    def test_inside_margin_without_seeing_an_exit_turns_to_look(self):
+        """Dentro del margen de la caja el VFH ve todo tapado. Si la cámara
+        sólo mira la caja, girar a buscar la salida (antes: quieto para
+        siempre, "rodeado", y el dron no volvía al despegue)."""
+        live = free_sectors()
+        seen = np.zeros(72, dtype=bool)
+        seen[36:50] = True                      # 180-245°: mirando la caja
+        cmd = self.avoider.update(self._inside_box_margin(), math.radians(282), 4.6, 3.6,
+                                  live_ranges=live, seen=seen)
+        self.assertTrue(cmd.blocked)
+        self.assertTrue(cmd.unseen)
 
     def test_obstacle_beyond_goal_does_not_block(self):
         ranges = free_sectors()

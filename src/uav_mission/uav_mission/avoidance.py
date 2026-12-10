@@ -337,7 +337,12 @@ class VfhAvoider:
             if free.size == 0:
                 cmd.blocked = True
                 cmd.max_speed = 0.0
-                cmd.unseen = bool(np.any(~blocked))
+                # Girar a mirar también si hay sectores sin ver aunque todo
+                # parezca tapado: dentro del margen de un obstáculo (la caja a
+                # 0.61 m en Gazebo, casa 15 con la estéreo) el obstáculo
+                # agrandado tapa medio círculo y las paredes el resto; quieto,
+                # la cámara nunca veía la salida y el dron no volvía a casa.
+                cmd.unseen = bool(np.any(~blocked) or np.any(~seen))
                 cmd.reason = ('sin salida vista: girando hasta ver un sector libre' if cmd.unseen
                               else 'rodeado: ningún sector libre')
                 self._previous = None

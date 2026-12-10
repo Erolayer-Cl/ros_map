@@ -329,6 +329,7 @@ class MissionCore:
         self._goal_id = 0
         self._goal_started = 0.0
         self._progress_best = math.inf
+        self._progress_best_path = math.inf
         self._progress_time = 0.0
         self._path = None
         self._path_goal_id = -1
@@ -727,6 +728,7 @@ class MissionCore:
 
     def _reset_progress(self, now):
         self._progress_best = math.inf
+        self._progress_best_path = math.inf
         self._progress_time = now
 
     def _go_home(self, now, message):
@@ -1240,11 +1242,6 @@ class MissionCore:
             if getattr(result, 'narrow', False):
                 self._narrow_until = now + float(self.p('plan.narrow_hold'))
             self._set_narrow(now < self._narrow_until)
-            if self._path_goal_id != request_id:
-                # Primer camino a este objetivo: el progreso pasa de medirse en
-                # línea recta a medirse por el camino (más largo); sin esto el
-                # cambio de medida parecía un retroceso.
-                self._progress_best = math.inf
             self._path = result.path
             self._path_goal_id = request_id
             self._plan_failures = 0
@@ -1282,14 +1279,24 @@ class MissionCore:
             cfg.corridor_mode = False
             self.log('info', 'fin del paso angosto: márgenes normales')
 
-    def _distance_to_go(self, pos, straight):
-        """Lo que falta para llegar: por el camino del A* si hay uno para este
-        objetivo, si no en línea recta. Con la línea recta, rodear una pared
-        para entrar por una puerta parecía "no avanzar" (Gazebo, vuelta al
-        despegue con la estéreo)."""
+    def _made_progress(self, pos, straight):
+        """True si el dron se acercó `nav.stuck_progress` m al objetivo, medido
+        en línea recta O por el camino del A* (lo mejor de cada uno se guarda
+        aparte). Sólo la línea recta: rodear una pared para entrar por una
+        puerta parecía "no avanzar" (Gazebo, vuelta al despegue). Sólo el
+        camino: cuando el A* descubre una U y alarga el camino, parecía un
+        retroceso (QA 9e)."""
+        step = self.p('nav.stuck_progress')
+        progress = False
+        if straight < self._progress_best - step:
+            self._progress_best = straight
+            progress = True
         if self._path and self._path_goal_id == self._goal_id:
-            return path_remaining_length(self._path, pos[:2])
-        return straight
+            along = path_remaining_length(self._path, pos[:2])
+            if along < self._progress_best_path - step:
+                self._progress_best_path = along
+                progress = True
+        return progress
 
     def _step_navigation(self, now):
         goal = self._goal
@@ -1305,9 +1312,7 @@ class MissionCore:
             return
 
         # Progreso: un objetivo al que no nos acercamos en un buen rato no es alcanzable.
-        to_go = self._distance_to_go(pos, dist)
-        if to_go < self._progress_best - self.p('nav.stuck_progress'):
-            self._progress_best = to_go
+        if self._made_progress(pos, dist):
             self._progress_time = now
         elif now - self._progress_time > self.p('nav.stuck_timeout'):
             self._on_goal_failed(now, f'sin progreso en {self.p("nav.stuck_timeout"):.0f} s')
