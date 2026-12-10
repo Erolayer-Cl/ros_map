@@ -102,7 +102,8 @@ case "${1:-}" in
     "$AGENT" serial --dev "$puerto" -b "$baudios" > "$LOG_DIR/agent.log" 2>&1 &
     PIDS+=($!)
     echo -n "⏳ Esperando a la Pixhawk por $puerto"
-    for _ in $(seq 1 30); do
+    deadline=$((SECONDS + 30))   # cada intento puede tardar hasta 10 s
+    while [ "$SECONDS" -lt "$deadline" ]; do
       timeout 10 ros2 topic list --no-daemon 2>/dev/null | grep -q /fmu/out/vehicle_status && break
       echo -n "."; sleep 1
     done

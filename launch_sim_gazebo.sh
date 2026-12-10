@@ -184,7 +184,9 @@ PIDS+=($!)
 ) &
 PIDS+=($!)
 echo -n "⏳ Esperando a PX4 (EKF con posición)"
-for _ in $(seq 1 90); do
+# Tope de 90 s reales: cada `topic_list` puede tardar hasta 10 s (timeout).
+deadline=$((SECONDS + 90))
+while [ "$SECONDS" -lt "$deadline" ]; do
   if topic_list | grep -q /fmu/out/vehicle_local_position_v1; then break; fi
   echo -n "."; sleep 1
 done

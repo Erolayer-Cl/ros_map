@@ -119,6 +119,11 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   el EKF deriva 0.1–0.3 m y las paredes salen todas irregulares: por eso
   `POSICION=vision` (odometría de Gazebo como visión externa) es el default.
 
+- WSL2 (`networkingMode=mirrored`): el descubrimiento UDP de Fast DDS no anda;
+  `launch_sim_gazebo.sh` pasa todo a memoria compartida (`config/fastdds_shm.xml`,
+  PX4 `UXRCE_DDS_PTCFG=2`, `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`; `DDS_SHM=0/1`).
+  Otra terminal necesita el mismo perfil para ver tópicos. `ros2 topic list`
+  siempre `--no-daemon` y con timeout.
 - SITL `ideal` (`x500_ideal`, `POSICION=flujo`): el flujo óptico lo emula
   `flow_sensor_sim` (el plugin de PX4 necesita OpenCV). Brújula apagada
   (`EKF2_MAG_TYPE=5`): el rumbo 0 del EKF es el del despegue: el dron aparece mirando al
