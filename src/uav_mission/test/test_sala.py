@@ -96,6 +96,32 @@ class SalaTest(unittest.TestCase):
         config_dir = os.path.join(REPO, 'src', 'uav_wall_mapping', 'config')
         for name, _ in list(sala.SIM_SENSORS.values()) + list(sala.DRONE_SENSORS.values()):
             self.assertTrue(os.path.exists(os.path.join(config_dir, name)), name)
+        for names in sala.DRONE_RANGEFINDERS.values():
+            for name in names:
+                self.assertTrue(os.path.exists(os.path.join(config_dir, name)), name)
+
+    def test_estereo_sin_telemetro_no_vuela_sola(self):
+        """Pared lisa + estéreo sola = choque (QA 9g): el dron real no despega solo."""
+        cfg = sala.load(_write('dron:\n  sensor: estereo\n  telemetro: ninguno\n'))
+        self.assertEqual(sala.problems(cfg), [])          # el archivo está bien...
+        self.assertTrue(sala.autonomous_flight_problems(cfg))   # ...pero no vuela solo
+        self.assertEqual(sala.main([_write('dron:\n  telemetro: ninguno\n'),
+                                    '--vuelo-autonomo']), 1)
+        ok = sala.load(_write('dron:\n  sensor: estereo\n  telemetro: tfluna\n'))
+        self.assertEqual(sala.autonomous_flight_problems(ok), [])
+        self.assertIn('mapper_tfluna.yaml', sala.drone_mapper_configs(ok))
+        active = sala.load(_write('dron:\n  sensor: realsense\n  telemetro: ninguno\n'))
+        self.assertEqual(sala.autonomous_flight_problems(active), [])
+
+    def test_techo(self):
+        cfg = sala.load(_write('sala:\n  altura: 1.5\n  techo: 2.4\n'))
+        self.assertEqual(sala.problems(cfg), [])
+        params = sala.mission_params(cfg)
+        self.assertAlmostEqual(params['safety.max_altitude'], 1.8)
+        self.assertEqual(_mission_ok(params), [])
+        low = sala.load(_write('sala:\n  altura: 2.0\n  techo: 2.4\n'))
+        self.assertTrue(any('sala.altura' in p for p in sala.problems(low)))
+        self.assertNotIn('safety.max_altitude', sala.mission_params(sala.load(None)))
 
     def test_cli_valor(self):
         self.assertEqual(sala.main([SALA_YAML, '--valor', 'panel.puerto']), 0)

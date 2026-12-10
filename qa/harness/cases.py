@@ -34,7 +34,8 @@ ESTEREO = dict(channels=20, vertical_min_deg=-25.0, vertical_max_deg=25.0,
                mount_frd=(0.12, 0.0, 0.0), noise_std=0.05,
                smooth_dropout=1.0)       # pared lisa (`lisa: true`): sin puntos
 ESTEREO_MAPPER = dict(resolution=0.1, sensor_fov_deg=73.0, no_hit_free_range=0.0, min_range=0.3,
-                      max_range=4.0, sector_range=4.0, sectors_from_map=True)
+                      max_range=4.0, sector_range=4.0, sectors_from_map=True,
+                      blind_min_points=30, max_height_above_drone=0.5)
 ESTEREO_PERCEPCION = {'perdidos': 0.3}
 # TF-Luna al frente (docs/dron-minimo.md): 0.2-8 m, 2°, libre hasta 6 m sin eco.
 TFLUNA = [dict(name='tfluna', mount_frd=(0.15, 0.0, -0.02), max_range=8.0, min_range=0.2,

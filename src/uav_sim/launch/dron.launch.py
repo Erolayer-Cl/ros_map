@@ -57,7 +57,10 @@ def _setup(context):
         config, sensor_label = sala_cfg.mapper_profile(cfg, 'sim')
         config = (config,) + sala_cfg.SIM_OVERLAYS.get(cfg['simulacion']['dron'], ())
     else:
-        config, sensor_label = sala_cfg.mapper_profile(cfg, 'dron')
+        config = sala_cfg.drone_mapper_configs(cfg)
+        sensor_label = sala_cfg.mapper_profile(cfg, 'dron')[1]
+        if cfg['dron']['telemetro'] != 'ninguno':
+            sensor_label += f" + {cfg['dron']['telemetro']}"
     if arg('perfil'):
         config = tuple(arg('perfil').split(','))
         sensor_label = ' + '.join(config)
@@ -66,6 +69,11 @@ def _setup(context):
     if stage:
         overrides = hitl.mission_overrides(stage, overrides)
     launch_mission = not replay and (not stage or hitl.STAGES[stage]['mision'])
+    if launch_mission and not simulated:
+        # Doble seguro: sala.sh ya lo revisa antes de arrancar el agente.
+        problems = sala_cfg.autonomous_flight_problems(cfg)
+        if problems:
+            raise RuntimeError('el dron no puede volar solo:\n  - ' + '\n  - '.join(problems))
 
     use_sim_time = replay or simulated      # el reloj de la grabación o el de Gazebo
     clock = {'use_sim_time': True} if use_sim_time else None

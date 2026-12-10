@@ -1,0 +1,21 @@
+# Se suma al perfil de la cámara del dron real (dron.telemetro: tfluna en
+# config/sala.yaml): el TF-Luna frontal.
+#
+# Por qué es obligatorio con la estéreo IMX219-83 (docs/revision-casos-falla.md):
+# la estéreo pasiva no ve una pared lisa (no hay puntos) y el dron choca
+# (QA 9g). El TF-Luna la ve (QA 9h pasa, despeje 1 m) y además permite darse
+# cuenta de que la cámara quedó ciega (sectors.blind_min_points).
+#
+# Driver: TF-Luna por UART (115200) o I2C a la Jetson que publique
+# sensor_msgs/Range en /tfluna/range. Que publique NaN cuando la señal es baja
+# (amp < 100) o saturada (amp = 65535): NaN es "no sé"; si publica max_range,
+# el mapper lo toma como "libre" (cloud.classify_range).
+/**:
+  ros__parameters:
+    range:
+      topics: ['/tfluna/range']
+      mount_xyz: [0.15, 0.0, 0.0]     # MEDIR: frente del TF-Luna en FRD (x adelante, z abajo)
+      bearings_deg: [0.0]             # mirando para adelante, igual que la cámara
+      # Libre "sin eco" hasta 2.5 m y no 8: con 10 % de reflectividad (pared
+      # oscura, ángulo rasante) el TF-Luna no llega más lejos (hoja de datos).
+      no_hit_free_range: 2.5

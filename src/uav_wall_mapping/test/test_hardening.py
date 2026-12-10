@@ -128,7 +128,9 @@ class MapperConfigTest(unittest.TestCase):
                     {'min_height': 9.0}, {'sector_bins': 0}, {'miss_logodds': 0.4},
                     {'self_filter_box': (0.5, -0.5, -0.5, 0.5, -0.3, 0.3)},
                     {'sector_timeout': float('nan')}, {'pass_over_margin': -0.1},
-                    {'pass_over_margin': float('nan')}):
+                    {'pass_over_margin': float('nan')}, {'blind_min_points': -1},
+                    {'blind_echo_age': 0.0}, {'blind_echo_age': float('nan')},
+                    {'blind_after': -1.0}, {'blind_after': float('nan')}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 WallMapper(MapperConfig(**bad))
 

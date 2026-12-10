@@ -18,7 +18,11 @@
       resolution: 0.1
       min_height: 0.3                 # m sobre el despegue: lo de abajo es piso
       max_height: 8.0
-      max_height_above_drone: 1.0     # techo de la grilla 2D relativo al dron
+      # 0.5 y no 1.0: con un techo de 2.4-2.6 m (lo normal) y el dron a
+      # 1.5-1.7 m, el techo quedaba dentro de la grilla como obstáculo y la
+      # misión no avanzaba (revisión de casos de falla, 5). 0.5 cubre el dron
+      # (~0.2 m) + el error de la estéreo; lo que cuelga más bajo sí entra.
+      max_height_above_drone: 0.5
       sensor_fov_deg: 87.0            # FOV horizontal: los sectores fuera de esto no se tocan
       # Sin retorno = libre sólo hasta 3 m, y como evidencia débil (no borra
       # obstáculos vistos en los últimos 2 s). Con 0, en una habitación grande

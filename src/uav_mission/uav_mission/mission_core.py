@@ -137,6 +137,10 @@ DEFAULTS = {
     # --- failsafes (docs/evasion-entornos-reales.md) ---
     'nav.pose_timeout': 0.5,            # s sin posición válida de PX4: frenar (hold)
     'nav.pose_loss_land_after': 2.0,    # s sin posición: aterrizar en el lugar (0 = nunca)
+    # Posición imprecisa = perdida: si PX4 dice que su error horizontal (eph)
+    # pasa de esto, frena y (tras pose_loss_land_after) aterriza. Detecta la
+    # deriva lenta con xy_valid en true (flujo óptico sobre piso liso). 0 = no.
+    'nav.max_position_error': 1.0,      # m
     'avoid.sensor_loss_land_after': 10.0,  # s sin datos de obstáculos en vuelo: aterrizar (0 = nunca)
     'avoid.on_return_failure': 'land',  # land | hold: si no se puede volver al despegue
     'nav.max_tracking_error': 0.75,     # m (KR usa 0.75): más lejos de la referencia = frenar (0 = off)
@@ -181,7 +185,7 @@ def validate_params(p):
         if not num(name) > 0.0:
             errors.append(f'{name} = {p(name)}: tiene que ser > 0')
     for name in ('avoid.safety_margin', 'avoid.latency', 'avoid.trigger_hold',
-                 'avoid.emergency_hold', 'nav.pose_loss_land_after',
+                 'avoid.emergency_hold', 'nav.pose_loss_land_after', 'nav.max_position_error',
                  'avoid.sensor_loss_land_after', 'nav.max_tracking_error',
                  'avoid.creep_min_travel'):
         if not num(name) >= 0.0:
@@ -277,6 +281,7 @@ class MissionCore:
         self.velocity = (0.0, 0.0, 0.0)
         self.heading = 0.0
         self.position_valid = False
+        self.position_error = math.nan   # eph de PX4 (m); NaN = no se sabe
         self.armed = False
         self.offboard = False
         self._sectors = None
@@ -426,9 +431,15 @@ class MissionCore:
     # ------------------------------------------------------------------
     # Entradas
     # ------------------------------------------------------------------
-    def update_vehicle(self, position, velocity, heading, valid=True, stamp=None):
+    def update_vehicle(self, position, velocity, heading, valid=True, stamp=None,
+                       position_error=None):
         """Posición de PX4. `stamp`: cuándo llegó (para el timeout de pose); sin
-        stamp se la toma como recién llegada."""
+        stamp se la toma como recién llegada. `position_error`: el `eph` de PX4
+        (m, error horizontal estimado); None o NaN = no se sabe."""
+        try:
+            self.position_error = float(position_error)
+        except (TypeError, ValueError):
+            self.position_error = math.nan
         position = tuple(float(v) for v in position[:3])
         # PX4 manda NaN en x/y/z cuando el estimador no tiene esa componente
         # (aunque a veces con xy_valid todavía en true un ciclo): es pérdida de
@@ -820,7 +831,8 @@ class MissionCore:
         fija la referencia (PX4 frena) y, si dura, se aterriza en el lugar.
         Devuelve True si tomó el control de este ciclo."""
         age = 0.0 if self._pose_time is None else now - self._pose_time
-        lost = (not self.position_valid) or age > float(self.p('nav.pose_timeout'))
+        imprecise = self._position_imprecise()
+        lost = (not self.position_valid) or age > float(self.p('nav.pose_timeout')) or imprecise
         if not lost:
             if self._pose_lost_since is not None:
                 self.log('info', f'posición de PX4 recuperada tras {now - self._pose_lost_since:.1f} s')
@@ -829,16 +841,33 @@ class MissionCore:
             return False
         if self._pose_lost_since is None:
             self._pose_lost_since = now
-            self.log('warn', 'sin posición válida de PX4 (vehicle_local_position cortada o '
-                             'xy_valid = false): frenando con la referencia fija')
+            if imprecise:
+                self.log('warn', f'posición imprecisa: PX4 estima {self.position_error:.1f} m de '
+                                 'error (eph). ¿Deriva del flujo óptico? Frenando')
+            else:
+                self.log('warn', 'sin posición válida de PX4 (vehicle_local_position cortada o '
+                                 'xy_valid = false): frenando con la referencia fija')
         self.velocity_setpoint = None
         land_after = float(self.p('nav.pose_loss_land_after'))
+        why = (f'posición imprecisa (eph {self.position_error:.1f} m)' if imprecise
+               else 'sin posición válida')
         if land_after > 0.0 and now - self._pose_lost_since > land_after:
-            self._request_land(f'sin posición válida hace {now - self._pose_lost_since:.1f} s: '
+            self._request_land(f'{why} hace {now - self._pose_lost_since:.1f} s: '
                                'aterrizando en el lugar')
             return True
-        self.message = f'sin posición válida hace {now - self._pose_lost_since:.1f} s: frenando'
+        self.message = f'{why} hace {now - self._pose_lost_since:.1f} s: frenando'
         return True
+
+    def _position_imprecise(self):
+        """PX4 dice que su posición tiene más error que `nav.max_position_error`.
+
+        No cuenta durante el despegue: con flujo óptico PX4 recién fusiona en el
+        aire y en tierra el error estimado es grande (sería imposible despegar).
+        """
+        limit = float(self.p('nav.max_position_error') or 0.0)
+        error = self.position_error
+        return (limit > 0.0 and math.isfinite(error) and error > limit
+                and self.state != State.TAKEOFF)
 
     def _sensor_failsafe(self, now):
         """Sin datos de obstáculos en vuelo por mucho tiempo: aterrizar en el

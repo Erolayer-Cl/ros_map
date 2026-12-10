@@ -73,9 +73,9 @@ Prueba: enlace con PX4, sensores, panel y grabación.
 - [ ] Con la radio se arma y desarma, y el panel lo muestra.
 - [ ] Pared a **1.0 m y a 2.0 m** medidas con cinta: el panel las pone a ±10 cm
       (si no: calibración de la estéreo o `cloud.mount_*`).
-- [ ] Tapar la cámara con la mano: el panel tiene que dejar de mostrar obstáculos
-      nuevos. Hoy **no avisa** que la cámara está ciega (ver abajo, "Lo que todavía
-      no está cubierto").
+- [ ] Tapar la cámara con la mano (con algo delante del TF-Luna a < 4 m): a los
+      3 s el log del mapper dice "nube (casi) vacía: se trata como sensor ciego".
+- [ ] El TF-Luna publica: `ros2 topic hz /tfluna/range` ≈ 100 Hz.
 - [ ] `./sala.sh repetir <carpeta>` en la compu muestra lo mismo.
 
 ### 2. `a_mano`: SIN hélices, caminando con el dron
@@ -137,18 +137,27 @@ Velocidad máxima 0.5 m/s, 5 minutos como mucho. Sólo se permite "Mapear sala".
 Después: anotar qué pasó (el script lo pregunta) y mirar la grabación con
 `./sala.sh repetir`.
 
-## Lo que todavía no está cubierto (revisión de casos de falla)
+## Lo que cubre el código y lo que no
 
-Detalle en [revision-casos-falla.md](revision-casos-falla.md). Antes de volar solo:
+Detalle en [revision-casos-falla.md](revision-casos-falla.md).
 
-- **Paredes lisas, vidrio y espejos**: con la estéreo sola no se ven. El
-  TF-Luna resuelve las lisas; vidrio y espejos hay que taparlos o marcarlos con
-  cinta. Un espejo además *borra* paredes ya mapeadas.
-- **Techo bajo** (≤ 2.6 m): el techo entra a la grilla como obstáculo y la
-  misión no avanza. Volar a 1.2 m o menos hasta que se corrija.
-- **Deriva de posición**: si el flujo óptico deriva sin perder la validez, el
-  dron no se entera. Mirar el rastro en `a_mano` y `manual`.
+Cubierto (2026-12):
+- **Estéreo sin TF-Luna no vuela sola**: con `dron.telemetro: ninguno`, la
+  misión no despega (las etapas banco, a_mano y manual sí se pueden hacer).
+- **Cámara ciega** (lente tapada, oscuridad): si el TF-Luna ve algo a menos de
+  4 m y la cámara no ve nada durante 3 s, la misión frena.
+- **Techo bajo**: la grilla mira hasta 0.5 m por encima del dron. Si ponés
+  `sala.techo`, la misión nunca sube más que techo − 0.6 m.
+- **Deriva de posición**: si PX4 estima más de 1 m de error (`eph`), frena y
+  a los 2 s aterriza.
+- El chequeo previo exige que el TF-Luna publique (≥ 10 Hz) en las etapas que
+  vuelan solas.
+
+No cubierto:
+- **Vidrio y espejos**: no se ven, y un espejo además *borra* paredes ya
+  mapeadas. Taparlos o marcarlos con cinta.
 - **Personas**: la sala vacía durante el vuelo.
+- **Pared a menos de 0.5 m**: frena por la memoria del mapa, pero no se aleja.
 
 ## Ensayar en la compu (sin dron)
 

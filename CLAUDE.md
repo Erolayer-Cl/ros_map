@@ -183,7 +183,10 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   - El error de seguimiento cuenta sólo el pasarse por delante (y la altura):
     frenar por desvío lateral con viento lo empujaba a la pared.
   - Nube vacía = sensor ciego sólo si el campo es >= 180°: una cámara mirando a
-    un espacio abierto está sana (si no, la misión queda en HOLD).
+    un espacio abierto está sana (si no, la misión queda en HOLD). Excepción:
+    si un telémetro tiene eco dentro del alcance y la cámara trae menos de
+    `blind_min_points` durante `blind_after` (3 s), está ciega (lente tapada).
+    Sin la espera, una pared lisa la disparaba y el dron pasaba más cerca (QA 9h).
   - La grilla 2D va del piso a 1 m sobre el dron y el piso sube d·tan(2°): sin
     eso el techo tapa la grilla y el piso lejano con 1-2° de error de actitud se
     vuelve pared.
@@ -208,6 +211,11 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   su objetivo. Con una cámara todo lo visto queda rodeado por un anillo cuyo
   objetivo caía al lado del dron, se descartaba y el mapeo cortaba "completo"
   con 30 % (QA 9i).
+- Dron real con `dron.sensor: estereo` y `dron.telemetro: ninguno`: la misión
+  no despega (`sala.autonomous_flight_problems`; la estéreo no ve paredes
+  lisas, QA 9g). Las etapas banco/a_mano/manual igual se pueden hacer.
+- Posición imprecisa = perdida: `eph` > `nav.max_position_error` (1 m) frena y
+  aterriza, salvo en TAKEOFF (con flujo óptico el eph en tierra es grande).
 - Fuera de una etapa de `./sala.sh hitl`, el dron real sólo permite "Mapear
   sala" (`allowed_missions: mapeo`): los waypoints por defecto van a 15 m.
 - Logger: tampoco `(a if ok else b)(msg)`: es el mismo renglón (rompió los
@@ -267,7 +275,8 @@ Estado:
   Gazebo `actual`/`actual_tfluna` (`x500_estereo` + `stereo_node` SGBM +
   texturas) hechos; estéreo sola 14–27 % en el caso 15, con TF-Luna ~64 % (docs/gazebo.md §5.2);
   en las dos la vuelta al despegue falla ("sin progreso").
-  Falta 16/17 en Gazebo y la latencia del flujo; después D (HITL). QA 66/72.
+  Falta 16/17 en Gazebo y la latencia del flujo; después D (HITL). QA 65/72,
+  0 choques (tras los arreglos de la revisión de casos de falla).
 - Fase D (hecha en la compu): `./sala.sh hitl <etapa>` y `./sala.sh repetir`,
   `uav_mission/hitl.py`, `hitl_check_node`, docs/pruebas-fisicas.md. Ensayada
   contra PX4 SITL (`STACK=0` + `PX4_SITL=1`). Revisión de casos de falla en

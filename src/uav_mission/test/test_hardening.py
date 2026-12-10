@@ -79,6 +79,29 @@ class MissionInputsTest(unittest.TestCase):
         self.assertIn(core.state, (State.LAND, State.HOLD, State.NAVIGATE, State.AVOID))
         self.assertTrue(all(math.isfinite(v) for v in core.position))
 
+    def test_imprecise_position_lands(self):
+        """Deriva con xy_valid en true: PX4 informa eph grande -> frenar y aterrizar."""
+        def feed(core, i, t, pos):
+            eph = 3.0 if i >= 200 else 0.1
+            core.update_vehicle(tuple(pos), (0, 0, 0), 0.0, stamp=t, position_error=eph)
+            core.update_sectors(np.full(72, 10.0), t)
+        core, bad = fly(feed, steps=400)
+        self.assertEqual(bad, [])
+        self.assertIn(core.state, (State.LAND, State.DONE))
+
+    def test_eph_nan_or_takeoff_does_not_stop(self):
+        """eph NaN = no se sabe (no frena); en el despegue no cuenta (flujo óptico)."""
+        def feed(core, i, t, pos):
+            core.update_vehicle(tuple(pos), (0, 0, 0), 0.0, stamp=t,
+                                position_error=NAN if i % 2 else 0.2)
+            core.update_sectors(np.full(72, 10.0), t)
+        core, bad = fly(feed, steps=300)
+        self.assertNotIn(core.state, (State.LAND, State.IDLE))
+        core = MissionCore()
+        core.state = State.TAKEOFF
+        core.position_error = 5.0
+        self.assertFalse(core._position_imprecise())
+
     def test_empty_or_tiny_sector_arrays_are_ignored(self):
         def feed(core, i, t, pos):
             core.update_vehicle(tuple(pos), (0, 0, 0), 0.0, stamp=t)

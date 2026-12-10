@@ -131,6 +131,9 @@ class MapperNode(GuardedNodeMixin, Node):
             sector_min_points=p('sectors.min_points').value,
             sector_timeout=p('sectors.sensor_timeout').value,
             min_cloud_points=p('sectors.min_cloud_points').value,
+            blind_min_points=p('sectors.blind_min_points').value,
+            blind_echo_age=p('sectors.blind_echo_age').value,
+            blind_after=p('sectors.blind_after').value,
             sectors_from_map=p('sectors.from_map').value,
             forget_after=p('map.forget_after').value,
             forget_max_hits=p('map.forget_max_hits').value,
@@ -268,6 +271,9 @@ class MapperNode(GuardedNodeMixin, Node):
         d('sectors.band_above', 0.7)
         d('sectors.min_points', 2)            # distancia del sector = la del k-ésimo punto
         d('sectors.min_cloud_points', 20)    # menos puntos útiles = sensor ciego (no es dato fresco)
+        d('sectors.blind_min_points', 0)     # aviso de cámara ciega si un telémetro ve algo y ella no (0 = no)
+        d('sectors.blind_echo_age', 0.5)     # s: qué tan reciente tiene que ser ese eco
+        d('sectors.blind_after', 3.0)        # s seguidos de contradicción para declararla ciega
         d('sectors.sensor_timeout', 0.4)     # s desde la captura (PX4 CP: 0.5 s)
         d('sectors.from_map', True)
 
@@ -417,6 +423,7 @@ class MapperNode(GuardedNodeMixin, Node):
         position, q, stamp = found
         with self.lock:
             before = self.mapper.starved_clouds
+            blind_before = self.mapper.blind_clouds
             self_hits = self.mapper.self_hits
             self.mapper.integrate_sensor(points_sensor, mount, position, q, stamp,
                                          source=source, min_points=min_points,
@@ -424,6 +431,7 @@ class MapperNode(GuardedNodeMixin, Node):
                                          downsample=downsample, filter_outliers=filter_outliers,
                                          fov_deg=fov_deg, no_hit_range=no_hit_range)
             starved = self.mapper.starved_clouds > before
+            blind = self.mapper.blind_clouds > blind_before
             self_hits = self.mapper.self_hits - self_hits
         if self_hits > 0:
             # En vuelo estable no debería haber casi ninguno: si hay muchos, la
@@ -434,6 +442,10 @@ class MapperNode(GuardedNodeMixin, Node):
             self.get_logger().warn(f'{source}: nube (casi) vacía: se trata como sensor ciego '
                                    '(no talla libre ni cuenta como dato fresco)',
                                    throttle_duration_sec=5.0)
+        if blind:
+            self.get_logger().warn(f'{source}: CÁMARA CIEGA: el telémetro ve algo y la cámara '
+                                   'no (¿lente tapada, poca luz, paredes lisas?). Sólo el '
+                                   'telémetro ve adelante', throttle_duration_sec=5.0)
         self._sensor_ever = True
 
     def _header_time(self, header, what):

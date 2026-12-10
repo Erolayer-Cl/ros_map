@@ -9,6 +9,7 @@ Qué mide:
   - estado de PX4, sincronía de reloj (timesync), radio (RC) y batería
   - fuente de posición del EKF (visión / flujo / GPS / ninguna)
   - la nube del sensor: cuántas por segundo y con cuánto retraso llegan
+  - el telémetro frontal (TF-Luna), si hay: cuántas lecturas por segundo
   - la Jetson: temperatura y disco libre
 
     ros2 run uav_mission hitl_check_node --ros-args \\
@@ -25,7 +26,7 @@ import rclpy
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import PointCloud2
+from sensor_msgs.msg import PointCloud2, Range
 
 from px4_msgs.msg import (BatteryStatus, EstimatorStatusFlags, ManualControlSetpoint,
                           TimesyncStatus, VehicleLocalPosition, VehicleStatus)
@@ -80,6 +81,7 @@ class HitlCheckNode(GuardedNodeMixin, Node):
         d('duration', 5.0, ParameterDescriptor(dynamic_typing=True))
         d('output', '/tmp/hitl_chequeo.json')
         d('cloud_topic', '/stereo/points2')
+        d('range_topic', '')            # telémetro frontal (sensor_msgs/Range); '' = no hay
         d('disk_path', '/tmp')
         d('px4.local_position_topic', '/fmu/out/vehicle_local_position_v1')
         d('px4.status_topic', '/fmu/out/vehicle_status_v1')
@@ -91,7 +93,7 @@ class HitlCheckNode(GuardedNodeMixin, Node):
         self.p = p
 
         # Contadores y últimos valores; los llenan las suscripciones.
-        self.count = {'position': 0, 'position_valid': 0, 'status': 0, 'cloud': 0}
+        self.count = {'position': 0, 'position_valid': 0, 'status': 0, 'cloud': 0, 'range': 0}
         self.cloud_ages = []
         self.cloud_points = []
         self.flags = None
@@ -108,6 +110,8 @@ class HitlCheckNode(GuardedNodeMixin, Node):
         sub(ManualControlSetpoint, p('px4.rc_topic'), self._on_rc, PX4_QOS)
         sub(TimesyncStatus, p('px4.timesync_topic'), self._on_timesync, PX4_QOS)
         sub(PointCloud2, p('cloud_topic'), self._on_cloud, PX4_QOS)
+        if p('range_topic'):
+            sub(Range, p('range_topic'), self._on_range, PX4_QOS)
         self.started = time.monotonic()
 
     # ---------------- suscripciones: sólo guardan ----------------
@@ -131,6 +135,9 @@ class HitlCheckNode(GuardedNodeMixin, Node):
 
     def _on_timesync(self, msg):
         self.rtt_us = int(msg.round_trip_time)
+
+    def _on_range(self, msg):
+        self.count['range'] += 1
 
     def _on_cloud(self, msg):
         self.count['cloud'] += 1
@@ -162,6 +169,8 @@ class HitlCheckNode(GuardedNodeMixin, Node):
             'cloud_hz': rate('cloud'),
             'cloud_age': None if not self.cloud_ages else round(median(self.cloud_ages), 3),
             'cloud_points': median(self.cloud_points),
+            'range_topic': self.p('range_topic'),
+            'range_hz': rate('range') if self.p('range_topic') else None,
             'cpu_temp_c': cpu_temperature(),
             'free_disk_gb': free_disk_gb(self.p('disk_path')),
             'position_source': None, 'position_level': None, 'in_air': None,

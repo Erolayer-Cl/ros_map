@@ -437,5 +437,62 @@ class MapperExportTest(unittest.TestCase):
                 self.assertEqual(fh.read(8), b'\x89PNG\r\n\x1a\n')
 
 
+class BlindCameraTest(unittest.TestCase):
+    """Cámara ciega por cruce con el telémetro (revisión de casos de falla, 2)."""
+
+    def setUp(self):
+        self.m = WallMapper(MapperConfig(sensor_fov_deg=73.0, max_range=4.0, min_range=0.3,
+                                         blind_min_points=30, blind_after=1.0,
+                                         no_hit_free_range=0.0))
+        self.drone = (0.0, 0.0, -1.5)
+
+    def camera(self, stamp, n_points=0):
+        """Integra una nube de la cámara; devuelve el aviso de cámara ciega."""
+        pts = np.array([[3.0, 0.1 * i - 1.0, -1.5] for i in range(n_points)]).reshape(-1, 3)
+        before = self.m.starved_clouds
+        self.m.integrate(pts, self.drone, self.drone, stamp, source='camara')
+        # Sólo avisa: nunca la trata como sensor ciego (eso acercaba al dron, QA 9h).
+        self.assertEqual(self.m.starved_clouds, before)
+        return self.m.camera_blind
+
+    def echo(self, stamp, distance):
+        pts = np.array([[distance, 0.0, -1.5]])
+        self.m.integrate(pts, self.drone, self.drone, stamp, source='tfluna',
+                         min_points=1, min_cloud_points=0, fov_deg=2.0)
+
+    def test_sin_telemetro_nube_vacia_es_espacio_abierto(self):
+        self.assertFalse(self.camera(1.0))
+
+    def test_telemetro_ve_algo_y_la_camara_no(self):
+        results = []
+        for k in range(16):                        # 1.5 s de contradicción
+            t = 1.0 + 0.1 * k
+            self.echo(t, 2.0)
+            results.append(self.camera(t))
+        self.assertFalse(any(results[:10]))        # menos de blind_after: todavía no
+        self.assertTrue(all(results[11:]))         # después: aviso de cámara ciega
+        self.echo(2.6, 2.0)
+        self.assertFalse(self.camera(2.6, 40))     # con puntos, sana otra vez
+        self.echo(2.7, 2.0)
+        self.assertFalse(self.camera(2.7))         # y la espera vuelve a empezar
+
+    def test_eco_viejo_o_fuera_de_alcance_no_cuenta(self):
+        self.echo(1.0, 2.0)
+        for k in range(20):
+            self.assertFalse(self.camera(2.0 + 0.1 * k))   # eco de hace > 0.5 s
+        for k in range(20):
+            t = 5.0 + 0.1 * k
+            self.echo(t, 6.0)                      # más lejos que la cámara (4 m)
+            self.assertFalse(self.camera(t))
+
+    def test_apagado_con_cero(self):
+        m = WallMapper(MapperConfig(sensor_fov_deg=73.0, max_range=4.0, blind_min_points=0))
+        m.integrate(np.array([[2.0, 0.0, -1.5]]), self.drone, self.drone, 1.0,
+                    min_points=1, min_cloud_points=0)
+        for k in range(50):
+            m.integrate(np.zeros((0, 3)), self.drone, self.drone, 1.1 + 0.1 * k)
+        self.assertFalse(m.camera_blind)
+
+
 if __name__ == '__main__':
     unittest.main()

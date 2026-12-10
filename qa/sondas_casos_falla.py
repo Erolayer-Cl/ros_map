@@ -13,7 +13,9 @@ from uav_wall_mapping.cloud import classify_range
 from uav_mission.avoidance import VfhAvoider, AvoidConfig
 
 STEREO = dict(resolution=0.1, sensor_fov_deg=73.0, no_hit_free_range=0.0, min_range=0.3,
-              max_range=4.0, sector_range=4.0, sectors_from_map=True, sector_min_points=3)
+              max_range=4.0, sector_range=4.0, sectors_from_map=True, sector_min_points=3,
+              blind_min_points=30, max_height_above_drone=0.5)
+TFLUNA = SensorMount((0.15, 0, 0), axes='frd')
 POS = (0.0, 0.0, -1.5)          # 1.5 m sobre el despegue (home_down = 0)
 Q = quat_from_yaw(0.0)
 CAM = SensorMount((0.12, 0, 0), axes='frd')
@@ -44,6 +46,17 @@ info, cmd = vfh(m, 0.4)
 print(f'  frente: ranges={info.ranges[0]} visto={info.seen_age[0] <= 1.0} fresh={info.fresh}')
 print(f'  VFH: dir={cmd.direction} desvia={cmd.deviated} bloq={cmd.blocked} '
       f'v_max={cmd.max_speed:.2f} m/s ahead={cmd.ahead:.2f} m  starved={m.starved_clouds}')
+
+print('== 1c. Pared lisa a 1.0 m + TF-Luna con eco durante 4 s: cámara ciega ==')
+m = mapper()
+for k in range(40):
+    t = 0.1 * k
+    m.integrate_sensor(np.array([[0.85, 0.0, 0.0]]), TFLUNA, POS, Q, t, source='tfluna',
+                       min_points=1, min_cloud_points=0, filter_outliers=False, fov_deg=2.0)
+    m.integrate_sensor(np.zeros((0, 3)), CAM, POS, Q, t, source='stereo')
+info, cmd = vfh(m, 3.9)
+print(f'  frente: ranges={info.ranges[0]:.2f}  vistos ±20°: {int(np.sum(info.seen_age[[70, 71, 0, 1, 2]] <= 1.0))}/5 '
+      f' aviso cámara ciega={m.camera_blind}  VFH: bloq={cmd.blocked} v_max={cmd.max_speed:.2f}')
 
 print('== 1b. Misma pared a 1.0 m con textura (control) ==')
 m = mapper()

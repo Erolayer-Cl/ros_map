@@ -123,6 +123,20 @@ class EvaluateTest(unittest.TestCase):
         m = dict(HEALTHY, cloud_hz=0.0, cloud_age=None)
         self.assertFalse(hitl.can_start(hitl.evaluate('banco', m)))
 
+    def test_telemetro_mudo_no_vuela_solo(self):
+        m = dict(HEALTHY, range_topic='/tfluna/range', range_hz=0.0)
+        self.assertFalse(hitl.can_start(hitl.evaluate('hover', m)))
+        self.assertTrue(hitl.can_start(hitl.evaluate('banco', m)))
+        ok = dict(HEALTHY, range_topic='/tfluna/range', range_hz=100.0)
+        self.assertTrue(hitl.can_start(hitl.evaluate('hover', ok)))
+
+    def test_topico_del_telemetro(self):
+        here = os.path.join(os.path.dirname(__file__), '..', '..', 'uav_wall_mapping', 'config')
+        both = ','.join(os.path.join(here, n) for n in
+                        ('mapper_imx219_stereo.yaml', 'mapper_tfluna.yaml'))
+        self.assertEqual(hitl.range_topic(both), '/tfluna/range')
+        self.assertEqual(hitl.range_topic(os.path.join(here, 'mapper_imx219_stereo.yaml')), '')
+
     def test_disco_lleno(self):
         m = dict(HEALTHY, free_disk_gb=0.5)
         self.assertFalse(hitl.can_start(hitl.evaluate('banco', m)))

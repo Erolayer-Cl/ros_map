@@ -115,7 +115,8 @@ PX4['VehicleCommand'] = msg_class('VehicleCommand', {
      'VEHICLE_CMD_COMPONENT_ARM_DISARM': 400})
 PX4['VehicleLocalPosition'] = msg_class('VehicleLocalPosition', {
     'timestamp': i0, 'xy_valid': b0, 'z_valid': b0, 'v_xy_valid': b0, 'v_z_valid': b0,
-    'x': f0, 'y': f0, 'z': f0, 'vx': f0, 'vy': f0, 'vz': f0, 'heading': f0})
+    'x': f0, 'y': f0, 'z': f0, 'vx': f0, 'vy': f0, 'vz': f0, 'heading': f0,
+    'eph': f0, 'epv': f0})
 PX4['VehicleStatus'] = msg_class('VehicleStatus', {'timestamp': i0, 'arming_state': i0, 'nav_state': i0},
                                  {'ARMING_STATE_DISARMED': 1, 'ARMING_STATE_ARMED': 2,
                                   'NAVIGATION_STATE_AUTO_LOITER': 4, 'NAVIGATION_STATE_OFFBOARD': 14,

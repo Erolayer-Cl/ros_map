@@ -175,3 +175,44 @@ sí (QA 9h, despeje 1.03 m).
 
 **Dónde:** `docs/revision-casos-falla.md`, `docs/pruebas-fisicas.md` (sección
 "Lo que todavía no está cubierto").
+
+## 11. Arreglos de la revisión: TF-Luna obligatorio, techo, deriva
+
+**Qué:**
+1. **TF-Luna obligatorio con la estéreo.** `config/sala.yaml` tiene
+   `dron.telemetro: tfluna | ninguno`. Con `estereo` + `ninguno` la misión del
+   dron real no despega (`sala.autonomous_flight_problems`, revisado en
+   `sala.sh dron`, en `sala.sh hitl` para las etapas que vuelan solas y en
+   `dron.launch.py`). Perfil nuevo `mapper_tfluna.yaml` (`/tfluna/range`,
+   libre sin eco hasta 2.5 m). El chequeo previo exige que el TF-Luna publique.
+2. **Aviso de cámara ciega**: si el TF-Luna ve algo a menos de 4 m y la
+   cámara no da puntos durante 3 s, el mapper lo avisa en el log
+   (`camera_blind`). **Sólo avisa**, no cambia el vuelo.
+3. **Techo bajo**: la grilla de la estéreo y de la RealSense mira hasta 0.5 m
+   sobre el dron (antes 1.0 m). `sala.techo` (opcional) valida la altura y
+   limita `safety.max_altitude` a techo − 0.6 m.
+4. **Deriva de posición**: si PX4 estima más de 1 m de error (`eph`), la
+   misión frena y a los 2 s aterriza (`nav.max_position_error`). No cuenta
+   durante el despegue.
+
+**Por qué:** la revisión de casos de falla (entrada 10).
+
+**Lo que se probó y NO funcionó (no repetir):**
+- Tratar la cámara ciega como sensor ciego (que la misión frene): en 9h (sala
+  de paredes lisas con TF-Luna) el dron pasó a **0.49 m** de la pared en vez de
+  1.05 m. Con 3 s de espera, igual. El TF-Luna ya frena lo de adelante, y la
+  regla le sacaba datos a la evasión. Por eso quedó como aviso.
+- Techo de la grilla a 0.7 m: vuelve el choque de 9g y 9j cae a 40 %. A 0.5 m
+  es mejor en casi todo.
+
+**Resultado (QA):** 65/72 sin falla y **0 choques** (antes 66/72 con el choque
+de 9g). 9g ya no choca, 9j sube de 41 % a 77 %, 9h igual (1.05 m). Empeoran
+9f (estéreo sola, 41 % → 21 %; ya no puede volar sola) y 9i (87.8 % → 84.6 %,
+justo bajo el mínimo de 85 %).
+
+**Sigue sin cubrir:** vidrio y espejos, personas, pared a menos de 0.5 m (frena
+pero no se aleja).
+
+**Dónde:** `sala.py`, `mapper_core.py` (`_camera_blind`), `mission_core.py`
+(`_position_imprecise`), `mapper_tfluna.yaml`, `docs/pruebas-fisicas.md`,
+`docs/revision-casos-falla.md`.

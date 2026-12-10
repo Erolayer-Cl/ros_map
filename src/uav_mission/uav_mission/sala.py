@@ -22,6 +22,7 @@ DEFAULTS = {
         'velocidad': 0.8,
         'duracion_max': 600.0,
         'volver_al_inicio': True,
+        'techo': 0.0,                     # m desde el piso; 0 = no se sabe
     },
     'seguridad': {
         'radio_dron': 0.45,
@@ -41,6 +42,7 @@ DEFAULTS = {
     },
     'dron': {
         'sensor': 'estereo',
+        'telemetro': 'tfluna',
         'puerto_px4': '/dev/ttyTHS1',
         'baudios': 921600,
     },
@@ -69,6 +71,17 @@ DRONE_SENSORS = {
     'realsense': ('mapper_realsense.yaml', 'cámara de profundidad activa (RealSense/OAK-D/Orbbec)'),
     'mid360': ('mapper_mid360.yaml', 'lidar Livox Mid-360'),
 }
+# m libres que se dejan entre la parte de arriba del dron y el techo: el dron
+# mide ~0.2 m sobre su centro y PX4 se pasa ~0.2 m de la altura pedida.
+CEILING_CLEARANCE = 0.6
+
+# Telémetro frontal del dron real: perfiles que se suman al del sensor.
+DRONE_RANGEFINDERS = {
+    'tfluna': ('mapper_tfluna.yaml',),
+    'ninguno': (),
+}
+# Sensores que no ven superficies sin textura: sin telémetro no vuelan solos.
+PASSIVE_SENSORS = ('estereo',)
 # auto: flujo óptico con el dron ideal (como el real), visión con los demás.
 POSITIONS = ('auto', 'vision', 'flujo', 'gps')
 
@@ -143,6 +156,12 @@ def problems(cfg):
     for name, value, lo, hi in checks:
         if not _number(value) or not lo <= value <= hi:
             out.append(f'{name}: {value!r} fuera de rango [{lo}, {hi}]')
+    ceiling = s.get('techo')
+    if not _number(ceiling) or ceiling < 0.0:
+        out.append(f'sala.techo: {ceiling!r}: metros desde el piso (0 = no se sabe)')
+    elif ceiling > 0.0 and _number(s.get('altura')) and s['altura'] + CEILING_CLEARANCE > ceiling:
+        out.append(f"sala.altura: {s['altura']} m con techo a {ceiling} m deja menos de "
+                   f'{CEILING_CLEARANCE} m: bajar la altura a {ceiling - CEILING_CLEARANCE:.1f} m o menos')
     for name in ('sala.volver_al_inicio', 'panel.https', 'simulacion.ventana',
                  'simulacion.arranque_automatico'):
         section, key = name.split('.')
@@ -160,6 +179,8 @@ def problems(cfg):
                    '(es el único que lleva sensor de flujo)')
     if not _one_of(cfg['dron'].get('sensor'), DRONE_SENSORS):
         out.append(f"dron.sensor: {' | '.join(DRONE_SENSORS)}")
+    if not _one_of(cfg['dron'].get('telemetro'), DRONE_RANGEFINDERS):
+        out.append(f"dron.telemetro: {' | '.join(DRONE_RANGEFINDERS)}")
     if not isinstance(cfg['simulacion'].get('escenario'), str):
         out.append('simulacion.escenario: nombre de src/uav_sim/scenarios (sin .yaml)')
     return out
@@ -170,6 +191,26 @@ def mapper_profile(cfg, mode):
     if mode == 'dron':
         return DRONE_SENSORS[cfg['dron']['sensor']]
     return SIM_SENSORS[cfg['simulacion']['dron']]
+
+
+def drone_mapper_configs(cfg):
+    """Perfiles del mapper del dron real: el del sensor + el del telémetro."""
+    sensor = DRONE_SENSORS[cfg['dron']['sensor']][0]
+    return (sensor,) + DRONE_RANGEFINDERS[cfg['dron']['telemetro']]
+
+
+def autonomous_flight_problems(cfg):
+    """Por qué el dron real NO puede volar solo con esta configuración.
+
+    No son errores del archivo: con esto igual se puede hacer `./sala.sh hitl`
+    banco, a_mano o manual (vuela el piloto). Pero la misión no despega.
+    """
+    out = []
+    if cfg['dron']['sensor'] in PASSIVE_SENSORS and cfg['dron']['telemetro'] == 'ninguno':
+        out.append('dron.sensor: estereo sin dron.telemetro: la estéreo pasiva no ve paredes '
+                   'lisas y el dron choca contra ellas (QA 9g; docs/revision-casos-falla.md). '
+                   'Poner el TF-Luna (dron.telemetro: tfluna).')
+    return out
 
 
 def sim_position(cfg):
@@ -183,7 +224,7 @@ def sim_position(cfg):
 # Valores calculados que sala.sh también puede pedir con --valor.
 DERIVED = {
     'simulacion.posicion_efectiva': sim_position,
-    'dron.perfil_mapper': lambda cfg: mapper_profile(cfg, 'dron')[0],
+    'dron.perfil_mapper': lambda cfg: ','.join(drone_mapper_configs(cfg)),
     # Perfil + agregados (p. ej. el TF-Luna), separados por coma.
     'simulacion.perfil_mapper': lambda cfg: ','.join(
         (mapper_profile(cfg, 'sim')[0],) + SIM_OVERLAYS.get(cfg['simulacion']['dron'], ())),
@@ -201,6 +242,9 @@ def mission_params(cfg, area=None):
         'map_mission.max_duration': float(s['duracion_max']),
         'map_mission.return_home': bool(s['volver_al_inicio']),
     }
+    if s['techo'] > 0.0:
+        # La misión nunca sube más que esto (ni al escanear ni al esquivar).
+        out['safety.max_altitude'] = round(float(s['techo']) - CEILING_CLEARANCE, 2)
     radius, margin = float(seg['radio_dron']), float(seg['margen'])
     base = DEFAULTS['seguridad']
     if (radius, margin) != (base['radio_dron'], base['margen']):
@@ -239,6 +283,8 @@ def main(argv=None):
     ap.add_argument('archivo')
     ap.add_argument('--revisar', action='store_true', help='sale con 1 si hay errores')
     ap.add_argument('--valor', action='append', default=[], help='imprime un valor (p. ej. panel.puerto)')
+    ap.add_argument('--vuelo-autonomo', action='store_true',
+                    help='sale con 1 si el dron real no puede volar solo con esta config')
     args = ap.parse_args(argv)
     try:
         cfg = load(args.archivo)
@@ -251,6 +297,11 @@ def main(argv=None):
         for e in errors:
             print(f'   - {e}', file=sys.stderr)
         return 1
+    flight = autonomous_flight_problems(cfg)
+    if args.vuelo_autonomo:
+        for e in flight:
+            print(f'❌ {e}', file=sys.stderr)
+        return 1 if flight else 0
     for name in args.valor:
         try:
             print(get_value(cfg, name))
@@ -259,6 +310,8 @@ def main(argv=None):
             return 1
     if args.revisar and not args.valor:
         print(f'✅ {args.archivo} OK')
+        for e in flight:
+            print(f'⚠️  el dron real no va a volar solo: {e}')
     return 0
 
 

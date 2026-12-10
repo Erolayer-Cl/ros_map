@@ -87,6 +87,17 @@ class MapperConfig:
     sector_store_margin: float = 0.5  # m extra de franja que se guarda por si el dron sube/baja
     min_cloud_points: int = 20        # una nube con menos puntos útiles es un sensor ciego:
     #                                   no talla libre "donde no chocó" ni cuenta como dato fresco
+    # Aviso de cámara ciega por cruce con un telémetro: si un telémetro tuvo eco
+    # dentro del alcance (`max_range`) hace menos de `blind_echo_age` s y la nube
+    # de la cámara trae menos de `blind_min_points`, durante más de `blind_after`
+    # s seguidos, la cámara está ciega (lente tapada, oscuridad, sala de paredes
+    # lisas). SÓLO AVISA (`camera_blind`, log del nodo): tratarla como sensor
+    # ciego le sacaba datos a la evasión y el dron pasaba a 0.49 m de una pared
+    # lisa en vez de 1.05 m (QA 9h); el telémetro ya frena lo de adelante.
+    # Sin eco, una nube vacía sigue siendo "mirando a un espacio abierto". 0 = no.
+    blind_min_points: int = 0
+    blind_echo_age: float = 0.5
+    blind_after: float = 3.0
     sectors_from_map: bool = True     # sumar lo que ya está en el mapa (memoria)
     # --- olvido de lo efímero (obstáculos que se movieron) ---
     forget_after: float = 0.0         # s sin verse (ArduPilot OA_DB_EXPIRE = 10 s); 0 = nunca
@@ -114,6 +125,9 @@ class MapperConfig:
                     out.append(f'{name} = {v}: tiene que ser > 0')
         positive('resolution', 'initial_size', 'max_size', 'max_range', 'voxel_resolution',
                  'sector_range', 'sector_timeout', 'outlier_voxel', 'trajectory_step')
+        if (int(self.blind_min_points) < 0 or not self.blind_echo_age > 0.0
+                or not self.blind_after >= 0.0):
+            out.append('blind_min_points y blind_after tienen que ser >= 0 y blind_echo_age > 0')
         if not 0.0 < self.sensor_fov_deg <= 360.0:
             out.append(f'sensor_fov_deg = {self.sensor_fov_deg}: entre 0 y 360')
         if not 0.0 <= self.min_range < self.max_range:
@@ -223,6 +237,10 @@ class WallMapper:
         # (rumbo NED) dentro de su campo horizontal.
         self._seen = np.full(self.cfg.sector_bins, -math.inf)
         self.starved_clouds = 0        # nubes (casi) vacías: sensor ciego
+        self.last_echo_stamp = -math.inf   # último eco de un telémetro dentro del alcance
+        self._blind_since = None           # desde cuándo la cámara contradice al telémetro
+        self.camera_blind = False          # aviso: la cámara no ve lo que ve el telémetro
+        self.blind_clouds = 0              # nubes con ese aviso (acumulado)
         self.self_hits = 0             # puntos dentro de la caja del dron (acumulado)
         self.forgotten = 0             # celdas olvidadas por efímeras (acumulado)
         self._last_forget = -math.inf
@@ -248,6 +266,9 @@ class WallMapper:
         self._sources.clear()
         self._last_forget = -math.inf
         self._seen[:] = -math.inf
+        self.last_echo_stamp = -math.inf
+        self._blind_since = None
+        self.camera_blind = False
 
     def update_trajectory(self, position_ned):
         if not _finite(position_ned, 3):
@@ -368,11 +389,14 @@ class WallMapper:
         # Sólo para sensores de campo amplio: un lidar de 360° siempre ve algo
         # (el piso, una pared); una cámara mirando a un espacio abierto devuelve
         # una nube vacía y está sana (lo que no ve queda "no visto", ver seen_age).
-        if min_cloud_points is not None:
-            needed = int(min_cloud_points)
-        else:
-            needed = c.min_cloud_points if c.sensor_fov_deg >= 180.0 else 0
+        needed = self._min_useful_points(min_cloud_points)
         starved = pts.shape[0] < needed
+        if min_cloud_points is None and c.sensor_fov_deg < 180.0:
+            self.camera_blind = self._camera_blind(pts.shape[0], float(stamp))
+            self.blind_clouds += int(self.camera_blind)
+        if min_cloud_points == 0 and pts.shape[0]:
+            # Un telémetro (min_cloud_points 0) con eco dentro del alcance.
+            self.last_echo_stamp = max(self.last_echo_stamp, float(stamp))
         if starved:
             self.starved_clouds += 1
 
@@ -429,6 +453,34 @@ class WallMapper:
         self.clouds_integrated += 1
         self.points_integrated += int(pts.shape[0])
         return int(pts.shape[0])
+
+    def _min_useful_points(self, min_cloud_points):
+        """Con menos puntos que esto la nube es de un sensor ciego.
+
+        - Explícito (`min_cloud_points`): un telémetro pasa 0 (sin eco no
+          devuelve nada y eso no es estar ciego).
+        - Campo >= 180° (lidar): siempre ve algo (piso, una pared).
+        - Cámara: 0. Una nube vacía es "mirando a un espacio abierto"; la
+          cámara ciega se avisa aparte, con el telémetro (`_camera_blind`).
+        """
+        c = self.cfg
+        if min_cloud_points is not None:
+            return int(min_cloud_points)
+        return c.min_cloud_points if c.sensor_fov_deg >= 180.0 else 0
+
+    def _camera_blind(self, n_points, stamp):
+        """True si la cámara lleva más de `blind_after` s sin ver lo que el
+        telémetro sí ve (revisión de casos de falla, 2). Sólo para avisar."""
+        c = self.cfg
+        # abs: el telémetro (100 Hz) suele ir por delante de la nube (latencia).
+        echo_is_recent = abs(stamp - self.last_echo_stamp) <= c.blind_echo_age
+        contradicts = c.blind_min_points > 0 and echo_is_recent and n_points < c.blind_min_points
+        if not contradicts:
+            self._blind_since = None
+            return False
+        if self._blind_since is None:
+            self._blind_since = stamp
+        return stamp - self._blind_since >= c.blind_after
 
     def _mark_seen(self, stamp, heading, fov):
         if fov >= 2.0 * math.pi - 1e-6:

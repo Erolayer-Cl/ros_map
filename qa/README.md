@@ -21,7 +21,10 @@ Veredictos: PASA, AVISO (terminó sin choque pero con despeje < 0.6 m, lento o
 con el mapa impreciso) y FALLA (choque al radio real del dron, objetivo no
 alcanzado, trabado o fantasmas en el mapa). Resultados en `qa/resultados/`.
 
-Estado al último commit: 66/72 sin falla; el único choque es 9g (a propósito, ver abajo). Fallan, como límites
+Estado al último commit: 65/72 sin falla, **0 choques**. Con la grilla de la estéreo
+hasta 0.5 m sobre el dron (techos bajos, revisión de casos de falla) 9g ya no choca
+(despeje 0.54 m), 9j sube de 41 % a 77 % de cobertura, 9f baja de 41 % a 21 % y 9i
+queda en 84.6 % (el mínimo es 85 %: antes 87.8 %). Fallan, como límites
 conocidos: puertas de 1.2 m (2a, 2f; 15 cm por lado con un dron de 0.9 m), el
 rastro de una caja que se detuvo y se fue lejos del camino (7b). La cámara
 configurada como lidar (9d) pasa desde el paso lento entre obstáculos.

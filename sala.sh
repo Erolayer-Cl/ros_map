@@ -159,6 +159,7 @@ case "${1:-}" in
 
   dron)
     revisar >/dev/null
+    python3 -m uav_mission.sala "$SALA" --vuelo-autonomo || exit 1
     ros_listo
     CARPETA="${LOG_DIR:-$HOME/ros_map_logs/$(date +%Y%m%d_%H%M%S)}"
     mkdir -p "$CARPETA"
@@ -182,6 +183,9 @@ case "${1:-}" in
     ros_listo
     hitl_py --etapa "$etapa" --describir || exit 1
     echo
+    if [ "$(hitl_py --etapa "$etapa" --mision)" = "true" ] && ! ensayo; then
+      python3 -m uav_mission.sala "$SALA" --vuelo-autonomo || exit 1
+    fi
 
     # 1. ¿Se aprobaron las etapas anteriores? Saltear se puede, pero con motivo.
     nota=""
@@ -216,9 +220,11 @@ case "${1:-}" in
     echo "$perfiles" > "$CARPETA/perfil_mapper.txt"
     ensayo && touch "$CARPETA/ensayo_sitl"
     perfil=$(rutas_perfil "$perfiles")
+    telemetro=$(hitl_py --telemetro "$perfil")
     echo "🔎 Chequeo previo (${CHEQUEO_S} s): no tocar el dron..."
     ros2 run uav_mission hitl_check_node --ros-args -p duration:="$CHEQUEO_S" \
         -p cloud_topic:="$(hitl_py --nube "${perfil%%,*}")" -p disk_path:="$CARPETA" \
+        ${telemetro:+-p range_topic:="$telemetro"} \
         -p output:="$CARPETA/chequeo.json" $(ensayo && echo "-p use_sim_time:=true") \
         > "$CARPETA/chequeo.log" 2>&1 || true
     # (pipefail: si hitl_py falla, falla el if aunque tee ande bien)

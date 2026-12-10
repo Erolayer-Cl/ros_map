@@ -19,6 +19,8 @@ sala:
   velocidad: 0.8           # m/s; más lento = mapa más limpio
   duracion_max: 600        # s; después vuelve y aterriza aunque no haya terminado
   volver_al_inicio: true   # al terminar vuelve al despegue y aterriza
+  techo: 0                 # m desde el piso (0 = no se sabe). Si lo ponés: la altura tiene que
+  #                          dejar 0.6 m libres y la misión nunca sube más que techo - 0.6
 
 seguridad:
   radio_dron: 0.45         # m, del centro a la punta de la hélice (medirlo)
@@ -43,6 +45,10 @@ simulacion:
 
 dron:
   sensor: estereo              # estereo (IMX219-83) | realsense | mid360
+  # Telémetro frontal: tfluna | ninguno. Con la estéreo es OBLIGATORIO para que
+  # el dron vuele solo: la estéreo no ve paredes lisas (docs/revision-casos-falla.md).
+  # Sin él igual se pueden hacer las etapas banco, a_mano y manual.
+  telemetro: tfluna
   puerto_px4: /dev/ttyTHS1     # UART de la Jetson a TELEM2 de la Pixhawk
   baudios: 921600
   # En el dron real NO despega solo: espera "Mapear sala" en el panel.

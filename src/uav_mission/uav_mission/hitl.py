@@ -154,6 +154,7 @@ KEEP_SMALLER = ('cruise_speed', 'map_mission.max_duration')
 # no llegó el dato). evaluate() lo compara con estos umbrales.
 MIN_POSITION_HZ = 30.0      # PX4 manda la posición a ~50 Hz por serie a 921600
 MIN_STATUS_HZ = 1.0
+MIN_RANGE_HZ = 10.0         # el TF-Luna da 100 Hz; menos = cable o driver con problemas
 MIN_CLOUD_HZ = 3.0          # el mapper necesita nubes seguidas para la evasión
 MAX_CLOUD_AGE = 0.6         # s entre la captura y la llegada (avoid.sensor_timeout + margen)
 MAX_TIMESYNC_RTT_MS = 20.0  # ida y vuelta Jetson <-> Pixhawk
@@ -238,6 +239,13 @@ def evaluate(stage, m, simulated=False):
               f'nube con {cloud_age:.2f} s de retraso (máximo {MAX_CLOUD_AGE}): '
               'reloj de la Jetson o cálculo lento (nvpmodel -m 0)', serious)
 
+    # --- telémetro frontal: con la estéreo es lo que ve las paredes lisas ---
+    if m.get('range_topic'):
+        range_hz = m.get('range_hz') or 0.0
+        check(range_hz >= MIN_RANGE_HZ, f'telémetro a {range_hz:.0f} Hz',
+              f'telémetro ({m["range_topic"]}) a {range_hz:.0f} Hz (mínimo {MIN_RANGE_HZ:.0f}): '
+              'sin él la estéreo no ve paredes lisas', FAIL if autonomous else WARN)
+
     # --- la Jetson ---
     temp = m.get('cpu_temp_c')
     if temp is not None:
@@ -273,6 +281,15 @@ def sensor_topics(mapper_config_path):
         topics = section.get('topics') if isinstance(section, dict) else None
         out[kind] = [str(t) for t in (topics or []) if t]
     return out
+
+
+def range_topic(profiles):
+    """Primer telémetro (`range.topics`) de los perfiles separados por coma, o ''."""
+    for path in profiles.split(','):
+        found = sensor_topics(path)['range']
+        if found:
+            return found[0]
+    return ''
 
 
 def cloud_topic(mapper_config_path):
@@ -395,6 +412,8 @@ def main(argv=None):
                     help='imprime los tópicos a grabar (con --repetir: los a reproducir)')
     ap.add_argument('--repetir', action='store_true')
     ap.add_argument('--nube', metavar='MAPPER_YAML', help='imprime el tópico de la nube')
+    ap.add_argument('--telemetro', metavar='MAPPER_YAML[,MAPPER_YAML]',
+                    help="imprime el tópico del telémetro ('' si no hay)")
     ap.add_argument('--pruebas', default=DEFAULT_TESTS_DIR, help='carpeta de pruebas')
     a = ap.parse_args(argv)
 
@@ -410,6 +429,9 @@ def main(argv=None):
         return 0
     if a.nube:
         print(cloud_topic(a.nube))
+        return 0
+    if a.telemetro:
+        print(range_topic(a.telemetro))
         return 0
     if not a.etapa:
         ap.error('falta --etapa')

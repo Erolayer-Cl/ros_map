@@ -172,7 +172,7 @@ class MissionNode(GuardedNodeMixin, Node):
         with self.lock:
             self.core.update_vehicle((msg.x, msg.y, msg.z), (msg.vx, msg.vy, msg.vz),
                                      msg.heading, valid=bool(msg.xy_valid and msg.z_valid),
-                                     stamp=self._now())
+                                     stamp=self._now(), position_error=msg.eph)
 
     def _on_status(self, msg):
         with self.lock:

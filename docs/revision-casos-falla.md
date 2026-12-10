@@ -17,6 +17,20 @@ Cómo se probó (todo sin ROS):
 - Un prototipo descartable (en una copia del repo, NO aplicado) para medir una
   de las recomendaciones (ver caso 1).
 
+## Estado (después de la revisión)
+
+Arreglado (ver `docs/bitacora.md`, entrada 11):
+
+| # | Caso | Qué se hizo | Resultado |
+|---|---|---|---|
+| 1 | Pared lisa, estéreo sola | Sin TF-Luna (`dron.telemetro: ninguno`) el dron real no vuela solo. | Con TF-Luna, 9h pasa a 1.05 m. |
+| 2 | Cámara ciega | Aviso en el log del mapper si el TF-Luna ve algo y la cámara no, durante 3 s. **Sólo aviso**: frenar acercaba al dron (9h: 0.49 m). | Sonda 1c: aviso = True. |
+| 5 | Techo bajo | Grilla de la estéreo/RealSense hasta 0.5 m sobre el dron; `sala.techo` opcional. | Sonda 3: 0 celdas fantasma. 9g ya no choca, 9j 41 % → 77 %. |
+| 10 | Deriva de posición | `eph` > 1 m: frena y a los 2 s aterriza (`nav.max_position_error`). | `test_hardening`. |
+| 13 | TF-Luna rasante | `range.no_hit_free_range` 2.5 m en `mapper_tfluna.yaml`. | — |
+
+El resto de la tabla sigue como está abajo.
+
 ## Respuesta corta a "¿y si la pared es plana y lisa? ¿La detecta?"
 
 - **Plana con textura** (ladrillo, madera, afiches, yeso con manchas): sí. La
