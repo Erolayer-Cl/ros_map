@@ -302,6 +302,8 @@ Resultados (2026-12, mismo equipo que §5.1):
 | 15 casa cerrada | `actual` | INCOMPLETO | 14–27 % (2 corridas) | Desde el despegue casi todo está a más de 4 m: no ve, no puede dar nada por libre y no avanza; ni siquiera volvió al despegue (aterrizó en el lugar). La nube 3D está limpia (mediana 3 cm a la pared, 0 fantasmas). |
 | 15 casa cerrada | `actual_tfluna` | INCOMPLETO (tiempo máximo, 600 s) | ~64 % (celdas conocidas del área en el `.pgm`; las de `actual` dan 12 y 23 % medidas igual) | Cruza la puerta y mapea los dos ambientes del este: 5 planas / 6 irregulares / 3 obstáculos. Al volver tampoco llegó al despegue (aterrizó en el lugar). |
 
+| 15 casa cerrada | `actual_tfluna`, tras los arreglos de la bitácora 12 | **DONE** (completo, volvió y aterrizó en el despegue) | **83 %** en ~450 s, 100 m | 7 planas / 6 irregulares / 3 obstáculos. Las filas de arriba eran con el rumbo de la cámara óptica girado 90° (el mapper marcaba como visto el costado). |
+
 Offline (QA, misma estéreo simulada): 9j estéreo sola en la casa 41 %; 9k con
 TF-Luna llega al 80 % (lento, 157 s).
 

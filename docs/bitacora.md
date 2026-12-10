@@ -241,6 +241,8 @@ antes de volar.
 óptico. El caso nuevo en `test_mapping.py` lo cubre.
 
 **Resultado:** unitarias + lazo cerrado OK; QA 65/72, 0 choques (igual).
+Gazebo casa 15 con `actual_tfluna`: **completo, 83 %**, vuelve y aterriza en el
+despegue (antes 14–64 % y aterrizaba lejos).
 
 **Dónde:** `geometry.py`, `avoidance.py`, `mission_core.py`, `planner.py`
 (`path_remaining_length`), `PROBAR.md`.
