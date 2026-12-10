@@ -62,6 +62,10 @@ DEFAULTS = {
     'waypoints': [15.0, 0.0, 3.0],      # norte, este, altura (relativos al despegue)
     'takeoff_altitude': 3.0,
     'land_at_end': True,
+    'waypoint_hold': 0.0,               # s quieto en cada waypoint (etapa `hover` de las pruebas)
+    # Qué misiones se pueden empezar: todas | waypoints | mapeo | ninguna. Lo
+    # fija cada etapa de `./sala.sh hitl` (p. ej. en `hover` no se puede mapear).
+    'allowed_missions': 'todas',
     # --- vuelo ---
     'cruise_speed': 1.5,                # m/s
     'climb_speed': 1.0,
@@ -149,6 +153,7 @@ ENUM_PARAMS = {
     'map_mission.strategy': ('frontier', 'lawnmower'),
     'avoid.on_failure': ('return', 'hold', 'skip'),
     'avoid.on_return_failure': ('land', 'hold'),
+    'allowed_missions': ('todas', 'waypoints', 'mapeo', 'ninguna'),
 }
 
 
@@ -313,6 +318,7 @@ class MissionCore:
 
         self._waypoints = []
         self._wp_index = 0
+        self._wp_hold_until = None
         self._goal = None
         self._goal_kind = ''
         self._goal_id = 0
@@ -561,7 +567,17 @@ class MissionCore:
                            'corriendo mapper_node y publicando el sensor?')
         return True, ''
 
+    def _allowed(self, kind):
+        allowed = self.p('allowed_missions')
+        if allowed in ('todas', kind):
+            return True, ''
+        return False, (f'en esta etapa no se permite la misión de {kind} '
+                       f'(allowed_missions = {allowed})')
+
     def start_waypoints(self, now):
+        ok, why = self._allowed('waypoints')
+        if not ok:
+            return False, why
         ok, why = self._can_start(now)
         if not ok:
             return False, why
@@ -572,6 +588,9 @@ class MissionCore:
         return True, f'misión de waypoints iniciada ({len(self._waypoints)} puntos)'
 
     def start_mapping(self, now):
+        ok, why = self._allowed('mapeo')
+        if not ok:
+            return False, why
         ok, why = self._can_start(now)
         if not ok:
             return False, why
@@ -630,6 +649,7 @@ class MissionCore:
     def _begin(self, mission, now):
         self.mission = mission
         self._wp_index = 0
+        self._wp_hold_until = None
         self._goal = None
         self._path = None
         self._blacklist = []
@@ -1112,6 +1132,17 @@ class MissionCore:
             self._request_land('sobre el punto de despegue: aterrizando')
             return
         if self.mission == MissionType.WAYPOINTS:
+            hold = float(self.p('waypoint_hold') or 0.0)
+            if hold > 0.0 and self._wp_hold_until is None:
+                # Quieto sobre el waypoint; _step_navigation vuelve acá al vencer.
+                self._wp_hold_until = now + hold
+                self._hold_anchor = None
+                self.log('info', f'waypoint {self._wp_index}: quieto {hold:.0f} s')
+            if self._wp_hold_until is not None and now < self._wp_hold_until:
+                self._hold()
+                return
+            self._wp_hold_until = None
+            self._hold_anchor = None
             self._wp_index += 1
             self._next_goal(now)
             return

@@ -78,6 +78,39 @@ class MissionCoreTest(unittest.TestCase):
         self.assertEqual(core.state, State.NAVIGATE)
         self.assertAlmostEqual(-vehicle.pos[2], DEFAULTS['takeoff_altitude'], delta=0.35)
 
+    def test_hover_stage(self):
+        """Etapa `hover`: despega a 1 m, se queda quieto 20 s y aterriza."""
+        core = make_core(**{'waypoints': [0.0, 0.0, 1.0], 'takeoff_altitude': 1.0,
+                            'waypoint_hold': 20.0})
+        vehicle = FakeVehicle(core)
+        vehicle.tick(0.0)
+        ok, _ = core.start_waypoints(0.0)
+        self.assertTrue(ok)
+        t, hover_start = 0.0, None
+        while t < 60.0 and core.state not in (State.LAND, State.DONE):
+            t += 0.05
+            vehicle.tick(t)
+            if hover_start is None and core._wp_hold_until is not None:
+                hover_start = t
+            if hover_start is not None:
+                self.assertLess(np.linalg.norm(vehicle.pos[:2]), 0.3)
+        self.assertIsNotNone(hover_start)
+        self.assertGreaterEqual(t - hover_start, 19.9)       # no aterrizó antes de los 20 s
+        self.assertIn(core.state, (State.LAND, State.DONE))
+
+    def test_allowed_missions(self):
+        core = make_core(**{'allowed_missions': 'waypoints'})
+        vehicle = FakeVehicle(core)
+        vehicle.tick(0.0)
+        ok, msg = core.start_mapping(0.0)
+        self.assertFalse(ok)
+        self.assertIn('no se permite', msg)
+        self.assertEqual(core.state, State.IDLE)
+        core = make_core(**{'allowed_missions': 'ninguna'})
+        FakeVehicle(core).tick(0.0)
+        self.assertFalse(core.start_waypoints(0.0)[0])
+        self.assertFalse(core.start_mapping(0.0)[0])
+
     def test_pilot_takeover_is_respected(self):
         core = make_core()
         vehicle = FakeVehicle(core)

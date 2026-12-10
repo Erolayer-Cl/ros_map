@@ -12,6 +12,14 @@ paredes clasificadas. Tomado como referencia: `Laboratorio-VNT/UAV_ros2-beta`.
 
 Comentarios, docstrings, logs y docs en español; identificadores en inglés.
 
+**Antes de trabajar, leer `docs/bitacora.md`** (qué se hizo y por qué, en orden).
+Al terminar un trabajo, agregar ahí una entrada corta: Qué / Por qué / Dónde.
+
+Código fácil de leer (pedido del usuario): funciones cortas con nombres que
+digan lo que hacen, una docstring que explique el *por qué* (no repetir el
+código), constantes con nombre en vez de números sueltos, y tablas de datos
+(dicts) antes que cadenas de if.
+
 ## Hardware del dron real (lo que se sabe, 2026-11)
 
 Fuentes: el usuario + sus repos `UAVinformaticaignacio/UAV_wiki` (vault de
