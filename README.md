@@ -42,6 +42,8 @@ del dron, panel, sensor) y se maneja con un solo comando:
 ./sala.sh sitl      # simulación: el dron despega, explora, mapea, vuelve y aterriza solo
 ./sala.sh falso     # lo mismo sin Gazebo (sólo ROS 2)
 ./sala.sh dron      # en la Jetson del dron real (espera "Mapear sala" en el panel)
+./sala.sh hitl      # pruebas físicas por etapas, con chequeo y grabación (docs/pruebas-fisicas.md)
+./sala.sh repetir <carpeta>   # vuelve a pasar una prueba grabada por el mapper
 ./sala.sh parar
 ```
 

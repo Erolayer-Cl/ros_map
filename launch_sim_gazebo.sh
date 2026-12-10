@@ -201,6 +201,15 @@ topic_list | grep -q /fmu/out/vehicle_local_position_v1 \
 
 # --- 5. stack ROS + panel ---
 AUTO_ARG=false; [ "${AUTO:-0}" = "1" ] && AUTO_ARG=true
+if [ "${STACK:-1}" = "0" ]; then
+  # Sólo Gazebo + PX4 + sensores: el stack lo lanza `PX4_SITL=1 ./sala.sh hitl <etapa>`.
+  ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" stack:=false \
+    > "$LOG_DIR/ros.log" 2>&1 &
+  PIDS+=($!)
+  echo "🧪 Sin stack (STACK=0). En otra terminal: PX4_SITL=1 ./sala.sh hitl <etapa>"
+  wait
+  exit 0
+fi
 echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en https://localhost:$PANEL_PORT/"
 ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
   auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" ${SALA:+sala:="$SALA"} posicion:="$POSICION" 2>&1 | tee "$LOG_DIR/ros.log" &

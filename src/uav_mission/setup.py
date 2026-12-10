@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'mission_node = uav_mission.mission_node:main',
+            'hitl_check_node = uav_mission.hitl_check_node:main',
         ],
     },
 )

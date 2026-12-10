@@ -154,7 +154,7 @@ repetición). **La primera corrida con el dron la hacés vos** siguiendo
 | A ✅ | E2/E3: paredes cortadas en las esquinas y por tipo. Hecho: Gazebo caso 16 = 7 planas / 5 irregulares / 8 obstáculos, sin diagonales que crucen la sala. Queda: la mitad este del tabique y el muro en L a veces salen irregulares. | Panel sin diagonales; el `esperado:` del caso 15 exige perímetro plano. |
 | B ✅ | SITL `ideal`: modelo, flujo óptico emulado (sin necesidad de piso con textura), aviso de fuente de posición (E6), `./sala.sh sitl`. Hecho: con flujo óptico 15 → completo 84 % (5/5/2), 16 → 85 %, 1 zona sin llegar (2/8/5). Vuela y cubre; las paredes salen irregulares por la deriva (~1 %): para el plano hace falta VIO o flujo + VIO ([gazebo.md](gazebo.md) §5.1). | `./sala.sh sitl` con el dron recomendado mapea 15 y 16. |
 | C (en curso) | SITL `actual` (estéreo real en Gazebo) + escenario 17 con pared lisa + telémetro frontal (E8) + E7. Hecho, sin Gazebo: paredes lisas (`lisa: true`), TF-Luna en el mapper y en la simulación, escenario 17, QA 9g/9h/9i: **estéreo sola choca contra la pared lisa; con TF-Luna pasa** (despeje 1.03 m) y cubre la sala grande. E7: las fronteras largas se parten en tramos de 3 m (el mapeo cortaba con 30 % "completo"). Gazebo: `x500_estereo` + `stereo_node` (SGBM) + texturas hechos; caso 15: `actual` 14–27 % (no avanza: todo a más de 4 m), `actual_tfluna` ~64 % (tiempo máximo), [gazebo.md](gazebo.md) §5.2; la vuelta al despegue falla en los dos. Falta: 16 y 17 en Gazebo y la latencia del flujo (`EKF2_OF_DELAY`). | Tabla ideal vs actual vs actual+telémetro: decide la compra. |
-| D | HITL: `./sala.sh hitl <etapa>` con chequeos, límites por etapa y grabación; `./sala.sh repetir`; `docs/pruebas-fisicas.md`. | Cada etapa se corre con un comando y deja una carpeta que se puede repetir en la PC. |
+| D ✅ (en la compu) | HITL: `./sala.sh hitl <etapa>` con chequeo previo (`hitl_check_node`), límites por etapa (`uav_mission/hitl.py`), grabación y registro de aprobadas; `./sala.sh repetir`; [pruebas-fisicas.md](pruebas-fisicas.md). Ensayado contra PX4 SITL (`STACK=0` + `PX4_SITL=1`): `hover` despega, 20 s quieto, aterriza, graba y se repite. `banco` hace la prueba de armado a mano con la radio (no hay "offboard en tierra" automático). **Falta: la primera corrida con la Pixhawk y la Jetson (la hacés vos).** | Cada etapa se corre con un comando y deja una carpeta que se puede repetir en la PC. |
 | E | Partir archivos grandes, README de una página (F3, F4). | Sin cambio de comportamiento: las tablas de B/C dan igual. |
 | F | Etapa `sih` opcional (§3.4), si hace falta. | Misión completa con la placa real sin hélices. |
 
@@ -164,7 +164,7 @@ el que tiene que mejorar en C), y una corrida de Gazebo anotada.
 Lo que **no** se puede probar acá (no hay Pixhawk ni Jetson en esta máquina):
 la fase D se entrega con pruebas sobre el ROS falso de `qa/nodos` y un PX4 SITL
 haciendo de Pixhawk. **La primera corrida con la placa la tenés que hacer vos**
-siguiendo `docs/hitl.md`.
+siguiendo [pruebas-fisicas.md](pruebas-fisicas.md).
 
 ## 5. Decisiones del usuario (2026-12)
 

@@ -117,6 +117,16 @@ def garbage():
 F.spin_for(2.0)
 res = F.call('/mission/map' if kind == 'mapeo' else '/mission/start')
 print('servicio:', res.success, res.message)
+# Una orden que la misión tiene que RECHAZAR (ya está volando): la respuesta
+# debe traer el motivo. Antes el log de rechazo cambiaba de severidad en el
+# mismo renglón y rclpy lanzaba ValueError (encontrado en el ensayo hitl).
+try:
+    again = F.call('/mission/map' if kind == 'mapeo' else '/mission/start')
+    rejected_ok = (not again.success) and bool(again.message) and 'error interno' not in again.message
+except Exception as exc:  # noqa: BLE001
+    rejected_ok, again = False, None
+    print('rechazo: excepción', repr(exc))
+print('rechazo con motivo:', rejected_ok, again.message if again else '')
 injected = {}
 last = None
 t0 = F.CLOCK.t
@@ -143,6 +153,7 @@ print('errores atrapados por nodo:',
 print('setpoints no finitos:', bad_setpoints[:3])
 print('distancia mínima:', round(world.min_clearance, 2), 'choque:', world.collision_warned)
 final = statuses[-1][1] if statuses else None
-ok = crash is None and final == 'DONE' and not bad_setpoints and not world.collision_warned
+ok = (crash is None and final == 'DONE' and not bad_setpoints and not world.collision_warned
+      and rejected_ok)
 print('CAIDA:\n' + crash if crash else '', 'RESULTADO:', 'PASA' if ok else 'FALLA', final)
 sys.exit(0 if ok else 1)

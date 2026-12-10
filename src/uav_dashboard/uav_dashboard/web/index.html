@@ -57,6 +57,7 @@
   .bar > div { height: 100%; background: var(--ok); width: 0; transition: width .4s; }
   .cmds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .cmds .wide { grid-column: span 2; }
+  [hidden] { display: none !important; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   td, th { padding: 4px 4px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--muted); font-weight: 500; }
@@ -133,6 +134,7 @@
       <h2>Órdenes</h2>
       <div class="cmds" id="cmds">
         <button class="primary wide" data-cmd="map">Mapear sala</button>
+        <button class="primary wide" data-cmd="start" id="startbtn" hidden>Empezar prueba</button>
         <button data-cmd="pause">Pausar</button>
         <button data-cmd="resume">Seguir</button>
         <button data-cmd="cancel">Volver a casa</button>
@@ -347,7 +349,10 @@ function render() {
   $("message").textContent = st.message || (S.status_age === null ? "esperando /mission/status…" : "");
   badge($("statebadge"), name, STATE_CLASS[name]);
   const i = S.info || {};
-  $("info").textContent = [i.source, i.scenario, i.sensor].filter(Boolean).join(" · ");
+  $("info").textContent = [i.stage ? "etapa " + i.stage : "", i.source, i.scenario, i.sensor]
+    .filter(Boolean).join(" · ");
+  // El botón de la prueba por waypoints sólo existe en las etapas de ./sala.sh hitl.
+  $("startbtn").hidden = !i.stage;
   $("alt").textContent = fmt(S.pose ? S.pose.alt : st.altitude, " m");
   $("speed").textContent = fmt(st.ground_speed, " m/s");
   $("goal").textContent = st.goal_kind || "—";

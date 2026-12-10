@@ -44,6 +44,12 @@ def angle_diff(a, b):
     return abs(wrap_pi(a - b))
 
 
+def angle_diffs(angles, reference):
+    """`angle_diff` para un arreglo de rumbos: |ángulo − referencia| en [0, π]."""
+    delta = np.asarray(angles) - reference
+    return np.abs(np.arctan2(np.sin(delta), np.cos(delta)))
+
+
 def braking_distance(speed, decel, delay):
     """Distancia que recorre el dron hasta quedar quieto: `v·t + v²/(2a)`.
 
@@ -144,15 +150,12 @@ class VfhAvoider:
         for i in close:
             d = max(float(ranges[i]), 1e-3)
             half = math.asin(min(1.0, inflate / d)) + self.increment / 2.0
-            diff = np.abs(np.arctan2(np.sin(self.centers - self.centers[i]),
-                                     np.cos(self.centers - self.centers[i])))
-            blocked |= diff <= half
+            blocked |= angle_diffs(self.centers, self.centers[i]) <= half
         return blocked
 
     def clearance(self, ranges, bearing, half_width=math.radians(25)):
         """Distancia libre en un cono alrededor de un rumbo."""
-        diff = np.abs(np.arctan2(np.sin(self.centers - bearing), np.cos(self.centers - bearing)))
-        window = np.asarray(ranges)[diff <= half_width]
+        window = np.asarray(ranges)[angle_diffs(self.centers, bearing) <= half_width]
         return float(window.min()) if window.size else INF
 
     def _escape(self, cmd, ranges, live, idx, seen):
@@ -340,15 +343,12 @@ class VfhAvoider:
                 self._previous = None
                 return cmd
             candidates = self.centers[free]
-            cost = c.goal_weight * np.abs(np.arctan2(np.sin(candidates - goal_bearing),
-                                                     np.cos(candidates - goal_bearing)))
-            cost += c.heading_weight * np.abs(np.arctan2(np.sin(candidates - heading),
-                                                         np.cos(candidates - heading)))
+            cost = c.goal_weight * angle_diffs(candidates, goal_bearing)
+            cost += c.heading_weight * angle_diffs(candidates, heading)
             if self._previous is not None:
                 # Inercia: sin esto, ante una pared simétrica el dron elegiría
                 # izquierda y derecha en ciclos alternos y no iría a ningún lado.
-                cost += c.previous_weight * np.abs(np.arctan2(np.sin(candidates - self._previous),
-                                                              np.cos(candidates - self._previous)))
+                cost += c.previous_weight * angle_diffs(candidates, self._previous)
             cmd.direction = float(wrap_pi(candidates[int(np.argmin(cost))]))
             cmd.deviated = True
             side = 'derecha' if wrap_pi(cmd.direction - goal_bearing) > 0 else 'izquierda'

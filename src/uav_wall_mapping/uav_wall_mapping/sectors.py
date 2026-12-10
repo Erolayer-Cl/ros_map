@@ -17,8 +17,20 @@ import numpy as np
 
 INF = float('inf')
 
+# m: impactos de un mismo sector a menos de esto del más cercano son la misma
+# superficie (para elegir la altura más baja que llegó a ella).
+SAME_SURFACE_DEPTH = 0.3
+# Seno mínimo de la incidencia al acortar rayos rasantes: evita dividir por ~0
+# cuando el rayo es casi paralelo a la pared (el acortado igual topa en `max_shorten`).
+MIN_SIN_INCIDENCE = 0.05
+
 
 def sector_index(bearings, n_bins):
+    """Índice de sector (0..n_bins-1) de cada rumbo en radianes.
+
+    El sector 0 está CENTRADO en el rumbo 0 (va de -medio sector a +medio
+    sector), por eso se redondea y no se trunca.
+    """
     increment = 2.0 * math.pi / n_bins
     return np.mod(np.rint(np.asarray(bearings) / increment).astype(np.int64), n_bins)
 
@@ -130,7 +142,7 @@ def free_ray_ends(sensor_ne, hits_ne, n_bins=360, no_hit_range=0.0,
                 # que había más abajo (una persona que se fue) ya no está. Con
                 # una altura cualquiera quedaban fantasmas (QA 7d).
                 low = np.full(n_bins, np.inf)
-                near = dist <= nearest[idx] + 0.3
+                near = dist <= nearest[idx] + SAME_SURFACE_DEPTH
                 np.minimum.at(low, idx[near], heights_in[near])
                 nearest_h[idx[winners]] = low[idx[winners]]
 
@@ -151,7 +163,7 @@ def free_ray_ends(sensor_ne, hits_ne, n_bins=360, no_hit_range=0.0,
             r_norm * np.maximum(t_norm, 1e-6))
         have_tangent = (prev_ok | next_ok) & (t_norm > 1e-3)
         shorten = np.where(have_tangent,
-                           np.minimum(max_shorten, grazing_margin / np.maximum(sin_inc, 0.05)),
+                           np.minimum(max_shorten, grazing_margin / np.maximum(sin_inc, MIN_SIN_INCIDENCE)),
                            grazing_margin)
         shorten = np.minimum(shorten, r_norm)
         hit_ends = hit_ends - ray / r_norm[:, None] * shorten[:, None]

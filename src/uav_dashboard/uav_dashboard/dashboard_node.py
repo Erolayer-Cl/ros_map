@@ -76,6 +76,7 @@ class DashboardNode(GuardedNodeMixin, Node):
         d('info.source', 'ROS 2')
         d('info.scenario', '')
         d('info.sensor', '')
+        d('info.stage', '')          # etapa de `./sala.sh hitl` ('' = uso normal)
         d('info.position', '')       # fuente de posición prevista (se ve hasta que lleguen las banderas de PX4)
         d('px4.estimator_flags_topic', '/fmu/out/estimator_status_flags')
         d('info.area', [0.0])        # [n0, e0, n1, e1] relativos al despegue ([0.0] = no dibujar)
@@ -85,6 +86,7 @@ class DashboardNode(GuardedNodeMixin, Node):
         area = [float(v) for v in p('info.area')]
         self.state.set_info(source=p('info.source'), scenario=p('info.scenario') or None,
                             sensor=p('info.sensor') or None, position=p('info.position') or None,
+                            stage=p('info.stage') or None,
                             area=area if len(area) == 4 else None)
         self._yaw = None
         self._armed = None

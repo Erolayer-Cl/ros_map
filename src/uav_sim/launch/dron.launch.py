@@ -3,6 +3,19 @@
     ros2 launch uav_sim dron.launch.py sala:=/ruta/a/config/sala.yaml
     # normalmente: ./sala.sh dron (además arranca el agente uXRCE-DDS por serie)
 
+Argumentos:
+    sala      config/sala.yaml (obligatorio)
+    etapa     una etapa de las pruebas físicas (`./sala.sh hitl <etapa>`, ver
+              uav_mission/hitl.py). Aplica sus límites a la misión y, en las
+              etapas sin vuelo autónomo (banco, a_mano, manual), NO lanza la
+              misión: nadie le manda setpoints a PX4.
+    repetir   true = reproducir una grabación (`./sala.sh repetir`): sólo
+              mapper y panel, con el reloj de la grabación (use_sim_time).
+    perfil    archivos del perfil del mapper separados por coma (vacío = el de
+              sala.yaml). `./sala.sh repetir` pasa el que usó la prueba.
+    simulado  true = ensayo contra PX4 SITL + Gazebo (`PX4_SITL=1 ./sala.sh hitl`):
+              el perfil del mapper del dron simulado y el reloj de Gazebo.
+
 Está en uav_sim porque comparte las piezas de _common.py con los launch de
 simulación; no levanta nada simulado.
 
@@ -13,7 +26,8 @@ IMX219-83) y tiene que publicar la nube que espera el perfil del sensor
 
 La misión NO despega sola: espera "Mapear sala" en el panel (o
 `ros2 service call /mission/map std_srvs/srv/Trigger`). Desde ahí es autónoma:
-explora, escanea, vuelve y aterriza.
+explora, escanea, vuelve y aterriza. Fuera de una etapa sólo se puede mapear:
+la misión por waypoints (sus valores por defecto van a 15 m) queda bloqueada.
 """
 import os
 import sys
@@ -24,25 +38,60 @@ from launch.substitutions import LaunchConfiguration
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import dashboard_node, load_sala, mapper_node, mission_node, sala_panel  # noqa: E402
+from uav_mission import hitl  # noqa: E402
 from uav_mission import sala as sala_cfg  # noqa: E402
 
 
 def _setup(context):
-    path = LaunchConfiguration('sala').perform(context)
-    cfg = load_sala(path)
+    arg = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
+    cfg = load_sala(arg('sala'))
     if cfg is None:
         raise RuntimeError('dron.launch.py necesita sala:=config/sala.yaml')
-    config, sensor_label = sala_cfg.mapper_profile(cfg, 'dron')
+    stage = arg('etapa')
+    if stage and stage not in hitl.STAGES:
+        raise RuntimeError(f'etapa "{stage}" no existe: {" | ".join(hitl.ORDER)}')
+    replay = arg('repetir').lower() == 'true'
+    simulated = arg('simulado').lower() == 'true'
+
+    if simulated:
+        config, sensor_label = sala_cfg.mapper_profile(cfg, 'sim')
+        config = (config,) + sala_cfg.SIM_OVERLAYS.get(cfg['simulacion']['dron'], ())
+    else:
+        config, sensor_label = sala_cfg.mapper_profile(cfg, 'dron')
+    if arg('perfil'):
+        config = tuple(arg('perfil').split(','))
+        sensor_label = ' + '.join(config)
     overrides = sala_cfg.mission_params(cfg)
+    overrides['allowed_missions'] = 'mapeo'   # uso normal: sólo "Mapear sala"
+    if stage:
+        overrides = hitl.mission_overrides(stage, overrides)
+    launch_mission = not replay and (not stage or hitl.STAGES[stage]['mision'])
+
+    use_sim_time = replay or simulated      # el reloj de la grabación o el de Gazebo
+    clock = {'use_sim_time': True} if use_sim_time else None
+    actions = [mapper_node(config, clock)]
+    if launch_mission:
+        actions.append(mission_node(dict(overrides, **(clock or {})), ''))
+
     panel = sala_panel(cfg)
     port = panel.pop('port')
-    actions = [mapper_node(config), mission_node(overrides, '')]
-    node = dashboard_node(port, 'dron real (PX4 por uXRCE-DDS)', '', sensor_label, overrides, panel)
+    panel['info.stage'] = stage
+    if use_sim_time:
+        panel['use_sim_time'] = True
+    if replay:
+        panel['allow_commands'] = False      # repetir sólo mira: no hay dron
+    source = ('grabación (repetir)' if replay else
+              'ensayo en PX4 SITL' if simulated else 'dron real (PX4 por uXRCE-DDS)')
+    node = dashboard_node(port, source, '', sensor_label, overrides, panel)
     return actions + ([node] if node is not None else [])
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('sala', default_value='', description='config/sala.yaml'),
+        DeclareLaunchArgument('etapa', default_value='', description=' | '.join(hitl.ORDER)),
+        DeclareLaunchArgument('repetir', default_value='false', description='true: sólo mapper + panel'),
+        DeclareLaunchArgument('perfil', default_value='', description='perfil(es) del mapper, con coma'),
+        DeclareLaunchArgument('simulado', default_value='false', description='true: contra PX4 SITL + Gazebo'),
         OpaqueFunction(function=_setup),
     ])

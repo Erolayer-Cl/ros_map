@@ -103,17 +103,19 @@ def _setup(context):
     # Reloj simulado en todos los nodos: PX4 SITL (UXRCE_DDS_SYNCT=0) y la nube de
     # Gazebo vienen en tiempo simulado; /clock lo puentea gz_bridge.
     sim_time = {'use_sim_time': True}
-    actions = [
-        Node(package='ros_gz_bridge', executable='parameter_bridge', name='gz_bridge',
-             output='screen', parameters=[{'config_file': bridge}]),
-        mapper_node(config, sim_time),
-        mission_node(dict(overrides, **sim_time), kind if auto else ''),
-    ]
+    actions = [Node(package='ros_gz_bridge', executable='parameter_bridge', name='gz_bridge',
+                    output='screen', parameters=[{'config_file': bridge}])]
     if sensor == 'ideal':
         from uav_sim.gazebo_world import world_name_for
         actions.extend(_ideal_sensors(world_name_for(scenario), sim_time))
     elif sensor in SIM_STEREO:
         actions.extend(_stereo_sensors(sim_time))
+    # stack:=false: sólo simulador y sensores. Lo usa `PX4_SITL=1 ./sala.sh hitl`
+    # para ensayar las pruebas físicas con el mismo launch que el dron real.
+    if LaunchConfiguration('stack').perform(context).lower() == 'false':
+        return actions
+    actions += [mapper_node(config, sim_time),
+                mission_node(dict(overrides, **sim_time), kind if auto else '')]
     panel_extra['info.position'] = POSITION_LABELS.get(
         LaunchConfiguration('posicion').perform(context), '')
     panel = dashboard_node(port, 'Gazebo + PX4 SITL', scenario, sensor_label, overrides, panel_extra)
@@ -137,5 +139,7 @@ def generate_launch_description():
                               description='puerto del panel (0 = sin panel); sala:= lo pisa'),
         DeclareLaunchArgument('sala', default_value='',
                               description='config/sala.yaml (vacío = valores de los YAML de cada paquete)'),
+        DeclareLaunchArgument('stack', default_value='true',
+                              description='false = sólo puente y sensores (sin mapper, misión ni panel)'),
         OpaqueFunction(function=_setup),
     ])

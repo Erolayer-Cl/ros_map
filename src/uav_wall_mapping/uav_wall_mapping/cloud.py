@@ -23,6 +23,11 @@ POINTFIELD_DTYPES = {
 }
 FLOAT32 = 7
 
+# Fracción de `max_range` desde la que una lectura de telémetro se toma como
+# "sin eco": Cosys-AirSim y muchos drivers devuelven exactamente `max_range`
+# (o un poco menos por redondeo) cuando el rayo no chocó con nada.
+NO_ECHO_FRACTION = 0.98
+
 
 def pointcloud2_to_xyz(fields, data, point_step, width, height, is_bigendian=False):
     """Extrae los campos x/y/z de una PointCloud2 como un array (N, 3) float64.
@@ -122,7 +127,7 @@ def range_to_xyz(distance, min_range, max_range):
     después del spawn. Ninguna de las dos es un obstáculo.
     """
     if (not math.isfinite(distance) or distance <= max(min_range, 0.0)
-            or distance >= max_range * 0.98):
+            or distance >= max_range * NO_ECHO_FRACTION):
         return np.zeros((0, 3))
     return np.array([[float(distance), 0.0, 0.0]])
 
@@ -141,7 +146,7 @@ def classify_range(distance, min_range, max_range):
         return 'unknown'
     if math.isnan(d) or d <= max(float(min_range), 0.0):
         return 'unknown'
-    if math.isinf(d) or d >= float(max_range) * 0.98:
+    if math.isinf(d) or d >= float(max_range) * NO_ECHO_FRACTION:
         return 'free'
     return 'hit'
 

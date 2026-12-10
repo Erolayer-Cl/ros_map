@@ -235,7 +235,12 @@ class MissionNode(GuardedNodeMixin, Node):
             ok, message = fn(self._now())
         response.success = bool(ok)
         response.message = message
-        (self.get_logger().info if ok else self.get_logger().warn)(f'servicio: {message}')
+        # Un renglón de logger por severidad: rclpy no deja que el mismo
+        # renglón cambie de info a warn (ValueError, CLAUDE.md).
+        if ok:
+            self.get_logger().info(f'servicio: {message}')
+        else:
+            self.get_logger().warn(f'servicio rechazado: {message}')
         return response
 
     def _srv_start(self, request, response):
@@ -335,8 +340,10 @@ class MissionNode(GuardedNodeMixin, Node):
         def done(fut):
             try:
                 res = fut.result()
-                (self.get_logger().info if res.success else self.get_logger().error)(
-                    f'{what}: {res.message}')
+                if res.success:
+                    self.get_logger().info(f'{what}: {res.message}')
+                else:
+                    self.get_logger().error(f'{what} falló: {res.message}')
             except Exception as exc:  # noqa: BLE001
                 self.get_logger().error(f'no se pudo {what}: {exc!r}')
         future.add_done_callback(done)

@@ -128,7 +128,50 @@ la misión puede hacer y graba todo en `~/ros_map_pruebas/<fecha>_<etapa>/`.
 banco o con el dron en la mano, no contra una pared. La grabación permite
 arreglar el código en la compu y reprobar con los mismos datos.
 
-**Hecho hasta ahora:**
-- Misión: `waypoint_hold` (quedarse N s en cada waypoint, para `hover`) y
-  `allowed_missions` (qué misiones permite la etapa: así en `hover` el botón
-  "mapear" no hace nada).
+**Piezas:**
+- `uav_mission/hitl.py` (Python puro, con pruebas): la tabla de etapas, qué
+  límites le pone cada una a la misión, `evaluate()` que juzga el chequeo
+  previo, y el registro de etapas aprobadas.
+- `hitl_check_node`: mide 5 s y escribe un JSON. No decide nada: así el criterio
+  se prueba sin ROS.
+- Misión: `waypoint_hold` (quedarse N s, para `hover`) y `allowed_missions`.
+  Fuera de una etapa el dron real **sólo** puede mapear: el botón de waypoints
+  (por defecto van a 15 m) en el dron real era un riesgo.
+- Panel: botón "Empezar prueba", visible sólo en una etapa.
+- `dron.launch.py`: argumentos `etapa`, `repetir`, `perfil`, `simulado`.
+- Ensayo en la compu: `STACK=0 ./launch_sim_gazebo.sh` + `PX4_SITL=1 ./sala.sh hitl`.
+
+**Por qué el chequeo acepta "sin posición" en tierra:** con flujo óptico PX4
+recién fusiona al despegar. Si se exigiera posición en tierra, `hover` nunca
+arrancaría con el dron real. Si en el aire no aparece, la misión aterriza sola.
+
+**Bugs que encontró el ensayo (arreglados):**
+- `mission_node`: cuando rechazaba una orden ("ya está corriendo"), el log
+  cambiaba de severidad en el mismo renglón y rclpy lanzaba ValueError. El
+  panel mostraba "error interno" en vez del motivo. Ahora `qa/nodos/run_inject.py`
+  lo prueba (falla con el código viejo).
+- `sala.sh dron`: guardaba el PID de `tee`, no el de `ros2 launch`, así que
+  "cerrar" no le llegaba a la misión. Ahora usa `> >(tee ...)`.
+- El parámetro `duration:=5` (entero) era rechazado por ROS: ahora acepta los dos.
+
+## 10. Revisión de casos de falla (subagente)
+
+**Qué:** revisión de qué pasa con el dron real en 16 casos (pared lisa, vidrio,
+espejo, techo bajo, poca luz, personas...), con sondas que se corren sin ROS
+(`qa/sondas_casos_falla.py`). Se hicieron sólo cambios de legibilidad
+(constantes con nombre en `cloud.py`, `sectors.py`, `mapper_core.py`; un helper
+`angle_diffs()` en `avoidance.py`), sin cambiar comportamiento (QA igual).
+
+**Respuesta a "¿detecta una pared plana?":** con textura sí (y la clasifica
+plana). **Lisa, con la estéreo sola, no: el dron choca** (QA 9g). Con TF-Luna
+sí (QA 9h, despeje 1.03 m).
+
+**Riesgos abiertos (no arreglados todavía, necesitan decisión):**
+1. Nube vacía o pared lisa = camino libre con la estéreo sola. Propuesta:
+   TF-Luna obligatorio con `sensor: estereo` y avisar si la estéreo queda ciega.
+2. Espejos y vidrio borran paredes ya mapeadas.
+3. Techo bajo (≤ 2.6 m) entra como obstáculo: bajar `max_height_above_drone`.
+4. Deriva de posición sin aviso: mirar `eph`/`evh` de PX4.
+
+**Dónde:** `docs/revision-casos-falla.md`, `docs/pruebas-fisicas.md` (sección
+"Lo que todavía no está cubierto").

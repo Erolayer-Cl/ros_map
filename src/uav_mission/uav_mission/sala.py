@@ -181,7 +181,13 @@ def sim_position(cfg):
 
 
 # Valores calculados que sala.sh también puede pedir con --valor.
-DERIVED = {'simulacion.posicion_efectiva': sim_position}
+DERIVED = {
+    'simulacion.posicion_efectiva': sim_position,
+    'dron.perfil_mapper': lambda cfg: mapper_profile(cfg, 'dron')[0],
+    # Perfil + agregados (p. ej. el TF-Luna), separados por coma.
+    'simulacion.perfil_mapper': lambda cfg: ','.join(
+        (mapper_profile(cfg, 'sim')[0],) + SIM_OVERLAYS.get(cfg['simulacion']['dron'], ())),
+}
 
 
 def mission_params(cfg, area=None):

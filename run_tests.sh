@@ -10,7 +10,7 @@ robustez() {
   echo "== robustez: fuzzer de la lógica pura"
   python3 qa/fuzz/fuzz_core.py | tail -1
   echo "== robustez: mapper_node + mission_node + fake_px4_world con basura en vuelo (ROS falso)"
-  python3 qa/nodos/run_inject.py 06_habitacion 300 4 | grep -E 'RESULTADO|setpoints|distancia'
+  python3 qa/nodos/run_inject.py 06_habitacion 300 4 | grep -E 'RESULTADO|setpoints|distancia|rechazo'
 }
 if [ "${1:-}" = "robustez" ]; then
   robustez

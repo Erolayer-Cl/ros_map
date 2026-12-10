@@ -208,6 +208,10 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   su objetivo. Con una cámara todo lo visto queda rodeado por un anillo cuyo
   objetivo caía al lado del dron, se descartaba y el mapeo cortaba "completo"
   con 30 % (QA 9i).
+- Fuera de una etapa de `./sala.sh hitl`, el dron real sólo permite "Mapear
+  sala" (`allowed_missions: mapeo`): los waypoints por defecto van a 15 m.
+- Logger: tampoco `(a if ok else b)(msg)`: es el mismo renglón (rompió los
+  rechazos de servicio; `qa/nodos/run_inject.py` lo prueba).
 - Telémetros de un rayo (`range.topics`, o un LaserScan de 1-3 rayos): sin eco
   = libre hasta `range.no_hit_free_range` (débil); NaN o bajo el mínimo = "no
   sé", no se integra (`cloud.classify_range`). Así el TF-Luna confirma lo que
@@ -264,7 +268,11 @@ Estado:
   texturas) hechos; estéreo sola 14–27 % en el caso 15, con TF-Luna ~64 % (docs/gazebo.md §5.2);
   en las dos la vuelta al despegue falla ("sin progreso").
   Falta 16/17 en Gazebo y la latencia del flujo; después D (HITL). QA 66/72.
-- Pendiente: probar en vuelo.
+- Fase D (hecha en la compu): `./sala.sh hitl <etapa>` y `./sala.sh repetir`,
+  `uav_mission/hitl.py`, `hitl_check_node`, docs/pruebas-fisicas.md. Ensayada
+  contra PX4 SITL (`STACK=0` + `PX4_SITL=1`). Revisión de casos de falla en
+  docs/revision-casos-falla.md: con la estéreo sola una pared lisa no se ve.
+- Pendiente: probar en vuelo (primero `./sala.sh hitl banco`).
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre
   fronteras en QA 9c) está en docs/evasion-entornos-reales.md §4.

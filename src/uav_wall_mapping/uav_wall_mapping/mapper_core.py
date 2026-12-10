@@ -19,6 +19,14 @@ from uav_wall_mapping.occupancy import OccupancyGrid2D, VoxelMap3D
 from uav_wall_mapping.sectors import INF, compute_sectors, free_ray_ends, merge_sectors
 from uav_wall_mapping.walls import WallExtractor, WallTracker, annotate_3d
 
+# m sobre el despegue desde los que el dron se considera en vuelo: recién ahí
+# el camino recorrido se da por conocido (en tierra todavía no "recorrió" nada).
+AIRBORNE_HEIGHT = 0.5
+# m extra (horizontales) que se guardan de cada fuente por encima de
+# `sector_range`: los sectores se recalculan con la pose ACTUAL y el dron pudo
+# moverse desde la captura.
+SECTOR_STORE_EXTRA_RANGE = 2.0
+
 
 def _finite(values, n):
     """True si `values` tiene al menos n componentes y las primeras n son finitas."""
@@ -250,9 +258,7 @@ class WallMapper:
         if (not self.trajectory
                 or math.dist(p, self.trajectory[-1]) >= self.cfg.trajectory_step):
             self.trajectory.append(p)
-            # Sólo en vuelo (más de 0.5 m sobre el despegue): en tierra el dron
-            # todavía no "recorrió" nada.
-            if self.home_down - p[2] > 0.5:
+            if self.home_down - p[2] > AIRBORNE_HEIGHT:
                 self.grid.mark_traversed(p[:2], self.cfg.traversed_radius)
 
     # ------------------------------------------------------------------
@@ -412,7 +418,7 @@ class WallMapper:
         keep = ((heights >= max(c.min_height, drone_h - c.sector_band_below - c.sector_store_margin))
                 & (heights <= drone_h + c.sector_band_above + c.sector_store_margin))
         rel = pts[:, :2] - drone[:2]
-        keep &= np.hypot(rel[:, 0], rel[:, 1]) <= c.sector_range + 2.0
+        keep &= np.hypot(rel[:, 0], rel[:, 1]) <= c.sector_range + SECTOR_STORE_EXTRA_RANGE
         if not starved:
             self._mark_seen(float(stamp), sensor_heading, fov)
         previous = self._sources.get(source)
