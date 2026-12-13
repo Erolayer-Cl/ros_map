@@ -153,7 +153,12 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   `MultiThreadedExecutor`: gasta ~85 % de un núcleo sólo en despachar /clock y
   `vehicle_attitude` (250 Hz); con carriles, misión 79→26 % y panel 75→6 %
   (docs/optimizacion-2026-12.md). Un carril es un nodo `<nodo>_<nombre>` sin
-  argumentos globales (si no, el `__node:=` del launch le pone el mismo nombre).
+  argumentos globales (si no, el `__node:=` del launch le pone el mismo nombre):
+  un `remappings=` del launch no le llega; los tópicos van por parámetro.
+- `mission_node` arranca rclpy SIN sus manejadores de señales
+  (`SignalHandlerOptions.NO`): con ellos el contexto se apagaba al primer Ctrl-C
+  y el LAND de `land_on_shutdown()` no salía ("publisher's context is invalid").
+  Probado con ROS real, no lo cubre el ROS falso.
 - Hardening (docs/hardening.md): NaN es "no sé", nunca "libre" (`inf` sí es
   libre). Todo nodo hereda `GuardedNodeMixin` ANTES que `Node` (una excepción
   en un callback de rclpy mata el nodo en vuelo). Ningún setpoint sale sin

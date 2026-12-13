@@ -450,8 +450,21 @@ class MissionNode(GuardedNodeMixin, Node):
             self._send_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
 
 
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main(args=None):
-    rclpy.init(args=args)
+    # rclpy, con sus propios manejadores de señales, APAGA el contexto al
+    # primer Ctrl-C: después land_on_shutdown() no podía publicar el LAND
+    # ("publisher's context is invalid") y el dron quedaba armado en el aire,
+    # en manos del failsafe de PX4. Las señales quedan para nosotros: Ctrl-C y
+    # SIGTERM (lo que manda ros2 launch si no cerró a tiempo) son un
+    # KeyboardInterrupt en este hilo, con el contexto todavía vivo.
+    from rclpy.signals import SignalHandlerOptions
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    signal.signal(signal.SIGINT, _interrupt)
+    signal.signal(signal.SIGTERM, _interrupt)
     node = MissionNode()
     try:
         spin_lanes(node)
@@ -461,6 +474,7 @@ def main(args=None):
         # Ctrl-C llega dos veces (terminal + ros2 launch que lo reenvía): el
         # segundo no puede cortar el envío del LAND ni el cierre.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         node.land_on_shutdown()
         if not isinstance(exc, (KeyboardInterrupt, rclpy.executors.ExternalShutdownException)):
             raise

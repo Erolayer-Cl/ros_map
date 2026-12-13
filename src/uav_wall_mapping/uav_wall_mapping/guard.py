@@ -90,7 +90,11 @@ class GuardedNodeMixin:
     def lane(self, name):
         """Un carril nuevo, para pasar como `callback_group=` (en lugar de un
         `MutuallyExclusiveCallbackGroup`). Los callbacks de un carril corren de a
-        uno, en paralelo con los del nodo principal y los de otros carriles."""
+        uno, en paralelo con los del nodo principal y los de otros carriles.
+
+        Ojo: el carril no recibe los argumentos del launch, así que un
+        `remappings=` del nodo NO se aplica a lo que se crea en un carril. Los
+        tópicos se cambian por parámetro (como ya hacen todos los nodos)."""
         from rclpy.node import Node
         from rclpy.parameter import Parameter
         try:
@@ -160,6 +164,9 @@ class GuardedNodeMixin:
         return create(srv_type, srv_name, *args, **kwargs)
 
 
+SPIN_POLL_SEC = 0.1
+
+
 def spin_lanes(node, join_timeout=2.0):
     """Gira `node` (en este hilo) y cada carril suyo (un hilo cada uno), todos
     con `SingleThreadedExecutor`. Reemplaza a `MultiThreadedExecutor.spin()`.
@@ -198,7 +205,11 @@ def spin_lanes(node, join_timeout=2.0):
         runs.append((lane, executor, thread))
         thread.start()
     try:
-        main.spin()
+        # spin_once con tope y no spin(): sin los manejadores de señales de
+        # rclpy (mission_node), Ctrl-C sólo se atiende cuando el hilo vuelve a
+        # Python; con spin() podía quedar esperando en rcl_wait.
+        while main.context.ok() and not failures:
+            main.spin_once(timeout_sec=SPIN_POLL_SEC)
         if failures:
             raise failures[0]
     finally:

@@ -62,7 +62,7 @@ class StereoNode(GuardedNodeMixin, Node):
         self._count = 0
         self._points = 0
         self._report_wall = None
-        self.pub =self.create_publisher(PointCloud2, p('points_topic'), qos_profile_sensor_data)
+        self.pub = self.create_publisher(PointCloud2, p('points_topic'), qos_profile_sensor_data)
         self.create_subscription(CameraInfo, p('left_info_topic'), self._on_info,
                                  qos_profile_sensor_data)
         self.create_subscription(Image, p('left_topic'), self._on_left, qos_profile_sensor_data)

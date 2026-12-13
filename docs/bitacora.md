@@ -246,3 +246,28 @@ despegue (antes 14–64 % y aterrizaba lejos).
 
 **Dónde:** `geometry.py`, `avoidance.py`, `mission_core.py`, `planner.py`
 (`path_remaining_length`), `PROBAR.md`.
+
+## 13. Revisión del push de optimización (carriles, GPU, 5 Hz) + Ctrl-C sin LAND
+
+**Qué se revisó:** los commits `e29b808` y `b13e5d5` (detalle y mediciones en
+[optimizacion-2026-12.md](optimizacion-2026-12.md)): Gazebo en la GPU en WSL2,
+cámaras de la estéreo a 5 Hz, `guard.lane()`/`spin_lanes()` en vez de
+`MultiThreadedExecutor`, panel sin `vehicle_attitude`, `stop_sim.sh` que cierra
+un `mission_node` colgado. Están bien: pruebas OK y, con ROS 2 real (Jazzy),
+los carriles aparecen como nodos (`mission_node_control`, `_plan`,
+`mapper_node_pesado`, `_sensores`), los servicios responden y la misión vuela.
+
+**Error encontrado (ya estaba ANTES del push):** con Ctrl-C en vuelo el
+`mission_node` no mandaba el LAND: rclpy apaga su contexto al recibir la señal
+y `land_on_shutdown()` fallaba con "publisher's context is invalid". El dron
+quedaba armado, en manos del failsafe de PX4 (puede ser un RTL).
+**Arreglo:** `rclpy.init(..., signal_handler_options=SignalHandlerOptions.NO)` y
+Ctrl-C / SIGTERM se convierten en `KeyboardInterrupt`; `spin_lanes` gira con
+`spin_once(0.1 s)` para atender la señal enseguida. Probado con ROS real: Ctrl-C
+al nodo → el PX4 falso recibe "LAND"; Ctrl-C al launch → LAND enviado y cierre
+limpio. El ROS falso de `qa/` no lo puede probar (no tiene contexto).
+
+**Detalles menores:** un carril no recibe los `remappings=` del launch (anotado
+en `guard.lane` y CLAUDE.md); espacio en `stereo_node`.
+
+**Dónde:** `mission_node.py` (`main`), `guard.py` (`spin_lanes`, `lane`).
