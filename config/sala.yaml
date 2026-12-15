@@ -21,6 +21,9 @@ sala:
   volver_al_inicio: true   # al terminar vuelve al despegue y aterriza
   techo: 0                 # m desde el piso (0 = no se sabe). Si lo ponés: la altura tiene que
   #                          dejar 0.6 m libres y la misión nunca sube más que techo - 0.6
+  mapa_previo: ''          # mapa guardado a cargar al arrancar (o "Cargar mapa" en el panel)
+  #                          para volar una ruta; el dron arranca en la MISMA marca y rumbo
+  #                          que al mapear (docs/mapa-y-ruta.md)
 
 seguridad:
   radio_dron: 0.45         # m, del centro a la punta de la hélice (medirlo)

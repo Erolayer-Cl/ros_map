@@ -244,6 +244,13 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   viejo vivo publica en el mismo tópico: matar todo antes de otra corrida.
 - Paredes lisas en escenarios: `lisa: true`; la estéreo simulada
   (`smooth_dropout`) no les saca puntos, el lidar y el telémetro sí.
+- Mapa previo (docs/mapa-y-ruta.md): se siembra como evidencia en la misma
+  grilla, sólo en celdas desconocidas; libre débil (−0.2) para que un objeto
+  nuevo aparezca con un impacto. Ocupadas con `hit_count` = `PRIOR_HIT_COUNT`
+  (si no, `forget_transient` las borra). Cargar y descargar sólo en tierra.
+  La concordancia sola no detecta un mapa corrido (sala cuadrada: 69 % con
+  1.5 m): la misión mira también `estimate_offset`. `/mission/map` con
+  `reset_map` borra el previo: con un mapa cargado, no auto-arrancar el mapeo.
 - Paso angosto: el A* marca `narrow` sólo si el camino pasa entre obstáculos
     A AMBOS LADOS a menos de radio + margen del VFH (marcarlo junto a una sola
     pared bajaba los márgenes en la trampa en U). En ese modo el VFH usa margen
@@ -294,7 +301,14 @@ Estado:
   `uav_mission/hitl.py`, `hitl_check_node`, docs/pruebas-fisicas.md. Ensayada
   contra PX4 SITL (`STACK=0` + `PX4_SITL=1`). Revisión de casos de falla en
   docs/revision-casos-falla.md: con la estéreo sola una pared lisa no se ve.
-- Pendiente: probar en vuelo (primero `./sala.sh hitl banco`).
+- Ruta sobre un mapa guardado (2026-12-15, docs/mapa-y-ruta.md): `_grid.npz`
+  al guardar, `/map/load` + `/map/prior`, misión `ruta` (`/mission/route`,
+  `SetRoute`) validada en tierra, chequeo del ancla tras el giro, panel con
+  clic-a-punto. Offline R1–R4 OK; anclado por "mismo despegue y rumbo" (sin
+  relocalización). Dron real: `allowed_missions: mapeo,ruta`. Probado también
+  con ROS real y en Gazebo SITL (dron lidar, casa 16, DONE).
+- Pendiente: probar en vuelo (primero `./sala.sh hitl banco`); ruta en Gazebo
+  SITL con la estéreo; etapa `ruta` en hitl.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre
   fronteras en QA 9c) está en docs/evasion-entornos-reales.md §4.

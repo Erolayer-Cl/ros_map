@@ -11,6 +11,7 @@ pruebas.
 import argparse
 import copy
 import os
+import re
 import sys
 
 import yaml
@@ -23,6 +24,7 @@ DEFAULTS = {
         'duracion_max': 600.0,
         'volver_al_inicio': True,
         'techo': 0.0,                     # m desde el piso; 0 = no se sabe
+        'mapa_previo': '',                # mapa guardado a cargar al arrancar ('' = ninguno)
     },
     'seguridad': {
         'radio_dron': 0.45,
@@ -82,6 +84,9 @@ DRONE_RANGEFINDERS = {
 }
 # Sensores que no ven superficies sin textura: sin telémetro no vuelan solos.
 PASSIVE_SENSORS = ('estereo',)
+# Nombre de un mapa guardado (como lo lista el panel): el mismo patrón que
+# uav_wall_mapping.prior_map, para que no se salga de la carpeta de mapas.
+MAP_NAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{1,80}$')
 # auto: flujo óptico con el dron ideal (como el real), visión con los demás.
 POSITIONS = ('auto', 'vision', 'flujo', 'gps')
 
@@ -167,6 +172,11 @@ def problems(cfg):
         section, key = name.split('.')
         if not isinstance(cfg[section].get(key), bool):
             out.append(f'{name}: tiene que ser true o false')
+    prior = s.get('mapa_previo')
+    if not isinstance(prior, str) or (prior and (not MAP_NAME_PATTERN.match(prior)
+                                                 or prior.startswith('.'))):
+        out.append(f'sala.mapa_previo: {prior!r}: nombre de un mapa guardado '
+                   '(letras, números, _ . -) o vacío')
     if not isinstance(p.get('token'), str):
         out.append('panel.token: tiene que ser texto (vacío = se genera solo)')
     if not _one_of(cfg['simulacion'].get('dron'), SIM_SENSORS):
@@ -260,6 +270,12 @@ def mission_params(cfg, area=None):
             'plan.inflation_radius': round(radius + 0.2, 3),
         })
     return out
+
+
+def mapper_params(cfg):
+    """Parámetros de mapper_node que salen de sala.yaml (el mapa previo)."""
+    prior = cfg['sala']['mapa_previo']
+    return {'prior_map': prior} if prior else {}
 
 
 def panel_params(cfg):

@@ -12,6 +12,8 @@ Archivos que genera `save_map_bundle` (todos con el mismo prefijo):
 - `<base>.svg`: plano vectorial con cotas (largo de cada pared), escala y norte.
 - `<base>_walls.json`: las paredes con todos sus datos (para post-procesar).
 - `<base>_cloud.ply`: nube 3D de vóxeles (CloudCompare, MeshLab, Blender).
+- `<base>_grid.npz`: la grilla sin pérdida + el despegue, para volver a cargar
+  el mapa y volar una ruta (`prior_map.py`).
 
 Convención de los archivos: ENU (x = Este, y = Norte), que es lo que esperan
 nav2, RViz y los visores 3D. Los JSON también traen NED para no adivinar.
@@ -25,6 +27,7 @@ import zlib
 
 import numpy as np
 
+from uav_wall_mapping.prior_map import FORMAT_VERSION, write_grid
 from uav_wall_mapping.walls import FLAT, IRREGULAR, KIND_NAMES, OBSTACLE
 
 WALL_COLORS = {
@@ -283,6 +286,34 @@ def walls_to_dict(walls, home_down=0.0):
     return out
 
 
+def _home_ned(mapper):
+    """Despegue del vuelo (n, e, d): el ancla para volver a cargar el mapa.
+
+    `home_ne` es la primera posición tras el último `reset()` (la misión de
+    mapeo resetea al empezar, con el dron en la marca); si falta, el primer
+    punto de la trayectoria, y si tampoco, el origen.
+    """
+    home_ne = getattr(mapper, 'home_ne', None)
+    if home_ne is None and mapper.trajectory:
+        home_ne = mapper.trajectory[0][:2]
+    if home_ne is None:
+        home_ne = (0.0, 0.0)
+    return (float(home_ne[0]), float(home_ne[1]), float(mapper.home_down or 0.0))
+
+
+def _write_reloadable_grid(base, snapshot, mapper, home_ned):
+    """`<base>_grid.npz` (prior_map.py): sirve el mapa para volar una ruta después."""
+    top = getattr(mapper, 'grid_top', None)
+    if top is None and hasattr(mapper, 'grid'):
+        top = mapper.grid.top
+    cells = getattr(mapper, 'cells', None)
+    views = getattr(mapper, 'views', None)
+    if cells is None and hasattr(mapper, 'grid'):
+        cells, views = mapper.grid.occupied_points(with_views=True)
+    return write_grid(base, snapshot, top if top is not None else np.zeros(0), home_ned,
+                      cells, views)
+
+
 def save_map_bundle(directory, basename, mapper, extra_meta=None):
     """Guarda todo lo que sabe el mapper. Devuelve la lista de archivos."""
     os.makedirs(directory, exist_ok=True)
@@ -293,7 +324,11 @@ def save_map_bundle(directory, basename, mapper, extra_meta=None):
     files.append(render_png(base + '.png', snapshot, walls, mapper.trajectory))
     files.append(render_svg(base + '.svg', snapshot, walls, mapper.trajectory,
                             title=f'Mapa {basename}'))
+    home_ned = _home_ned(mapper)
+    files.append(_write_reloadable_grid(base, snapshot, mapper, home_ned))
     meta = {
+        'version_mapa': FORMAT_VERSION,
+        'home_ned': [round(v, 3) for v in home_ned],
         'resolucion_m': snapshot.resolution,
         'origen_ned': [snapshot.origin_n, snapshot.origin_e],
         'celdas': list(snapshot.values.shape),

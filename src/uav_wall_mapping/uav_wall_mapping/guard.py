@@ -184,7 +184,15 @@ def spin_lanes(node, join_timeout=2.0):
     failures = []
     runs = []
 
+    def log_thread(name):
+        # El número de hilo del sistema: `top -H -p <pid>` da la CPU de cada carril.
+        try:
+            node.get_logger().info(f'carril {name}: hilo {_threading.get_native_id()}')
+        except Exception:  # noqa: BLE001
+            pass
+
     def run(lane, executor):
+        log_thread(lane.name)
         try:
             executor.spin()
         except ExternalShutdownException:
@@ -195,7 +203,6 @@ def spin_lanes(node, join_timeout=2.0):
                 node.get_logger().error(f'el carril {lane.name} se cayó: {exc!r}')
             except Exception:  # noqa: BLE001
                 pass
-            main.shutdown(timeout_sec=0.0)
 
     for lane in getattr(node, 'lanes', lambda: [])():
         executor = SingleThreadedExecutor()
@@ -204,6 +211,8 @@ def spin_lanes(node, join_timeout=2.0):
                                    name=f'carril-{lane.name}', daemon=True)
         runs.append((lane, executor, thread))
         thread.start()
+    if runs:
+        log_thread('principal')
     try:
         # spin_once con tope y no spin(): sin los manejadores de señales de
         # rclpy (mission_node), Ctrl-C sólo se atiende cuando el hilo vuelve a

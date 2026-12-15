@@ -30,9 +30,12 @@ Salidas:
 - `/fmu/in/obstacle_distance` (opcional): el mismo histograma para la
   Collision Prevention de PX4, como red de seguridad en modo Position.
 - TF `map` -> `base_link` (opcional) para seguir al dron en Foxglove.
+- `/map/prior` (uav_map_msgs/PriorMapStatus, 1 Hz): mapa previo cargado y
+  cuánto coincide con lo que se ve (lo usa la misión de ruta).
 
-Servicios: `/map/save` (guarda PGM/YAML, PNG, SVG, JSON y PLY en `output_dir`)
-y `/map/reset`.
+Servicios: `/map/save` (guarda PGM/YAML, PNG, SVG, JSON, PLY y `_grid.npz` en
+`output_dir`), `/map/reset` y `/map/load` (uav_map_msgs/LoadMap: carga un mapa
+guardado anclado al dron en tierra; nombre vacío = descargarlo).
 """
 
 import array
@@ -54,7 +57,8 @@ from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker, MarkerArray
 
 from px4_msgs.msg import ObstacleDistance, VehicleAttitude, VehicleLocalPosition
-from uav_map_msgs.msg import ObstacleSectors, Wall as WallMsg, WallArray
+from uav_map_msgs.msg import ObstacleSectors, PriorMapStatus, Wall as WallMsg, WallArray
+from uav_map_msgs.srv import LoadMap
 
 from uav_wall_mapping.cloud import (classify_range, laserscan_to_xyz, pointcloud2_to_xyz,
                                     xyz_to_pointcloud2_data)
@@ -63,6 +67,7 @@ from uav_wall_mapping.guard import GuardedNodeMixin, spin_lanes
 from uav_wall_mapping.geometry import SensorMount, ned_to_enu, px4_quat_to_enu_flu
 from uav_wall_mapping.mapper_core import MapperConfig, WallMapper
 from uav_wall_mapping.pose_buffer import PoseBuffer
+from uav_wall_mapping.prior_map import PriorMapError, load_prior
 from uav_wall_mapping.sectors import to_px4_obstacle_distance
 from uav_wall_mapping.walls import FLAT, IRREGULAR, OBSTACLE
 
@@ -77,6 +82,10 @@ MAP_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
 SECTORS_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.VOLATILE,
                          history=HistoryPolicy.KEEP_LAST, depth=1)
+
+# s entre `/map/prior`: la búsqueda del corrimiento tarda unos ms y la misión
+# sólo la mira al terminar el giro de 360°.
+PRIOR_STATUS_PERIOD = 1.0
 
 WALL_PARAMS = {
     'spine_resolution': 0.3, 'link_distance': 0.6, 'min_cells': 5, 'rdp_tolerance': 0.3,
@@ -183,6 +192,7 @@ class MapperNode(GuardedNodeMixin, Node):
         self.pub_sectors = self.create_publisher(ObstacleSectors, '/obstacles/sectors',
                                                  SECTORS_QOS)
         self.pub_scan = self.create_publisher(LaserScan, '/obstacles/scan', 5)
+        self.pub_prior = self.create_publisher(PriorMapStatus, '/map/prior', 2)
         self.pub_px4_obstacles = None
         if p('px4_obstacle_distance.enabled').value:
             self.pub_px4_obstacles = self.create_publisher(
@@ -197,11 +207,14 @@ class MapperNode(GuardedNodeMixin, Node):
 
         self.create_service(Trigger, '/map/save', self._srv_save, callback_group=heavy)
         self.create_service(Trigger, '/map/reset', self._srv_reset, callback_group=heavy)
+        self.create_service(LoadMap, '/map/load', self._srv_load, callback_group=heavy)
+        self._load_initial_prior()
 
         self.create_timer(1.0 / p('sectors.rate').value, self._publish_sectors)
         self.create_timer(1.0 / p('publish.map_rate').value, self._publish_map, callback_group=heavy)
         self.create_timer(p('publish.walls_period').value, self._publish_walls, callback_group=heavy)
         self.create_timer(p('publish.cloud_period').value, self._publish_cloud, callback_group=heavy)
+        self.create_timer(PRIOR_STATUS_PERIOD, self._publish_prior, callback_group=heavy)
 
         self.get_logger().info(
             f'mapper_node listo: grilla {cfg.resolution:.2f} m, franja {cfg.min_height:.1f} m del '
@@ -287,6 +300,10 @@ class MapperNode(GuardedNodeMixin, Node):
         d('publish_tf', True)
         d('map_frame', 'map')
         d('output_dir', '~/ros_map_mapas')
+        # Mapa guardado para cargar al arrancar (nombre en output_dir, sin
+        # `_grid.npz`); '' = ninguno. Se ancla con la primera posición: arrancar
+        # el nodo con el dron en la marca de despegue del vuelo de mapeo.
+        d('prior_map', '')
 
         d('px4_obstacle_distance.enabled', False)
         d('px4_obstacle_distance.topic', '/fmu/in/obstacle_distance')
@@ -768,6 +785,55 @@ class MapperNode(GuardedNodeMixin, Node):
         response.success = True
         response.message = 'mapa borrado'
         return response
+
+    def _srv_load(self, request, response):
+        """`/map/load`: el archivo se lee fuera del lock; anclar y sembrar, adentro."""
+        name = str(request.name or '').strip()
+        try:
+            response.message = self._load_prior(name) if name else self._unload_prior()
+            response.success = True
+        except PriorMapError as exc:
+            response.success = False
+            response.message = str(exc)
+        if response.success:
+            self.get_logger().info(response.message)
+        else:
+            self.get_logger().warn(f'no se cargó el mapa: {response.message}')
+        return response
+
+    def _load_prior(self, name):
+        prior = load_prior(self._output_dir(), name)
+        with self.lock:
+            here = self.position if self.position_valid else None
+            return self.mapper.load_prior(prior, here)
+
+    def _unload_prior(self):
+        with self.lock:
+            return self.mapper.unload_prior(self.position if self.position_valid else None)
+
+    def _load_initial_prior(self):
+        """Parámetro `prior_map`: un nombre que no carga es un error de arranque,
+        como una config inválida (mejor no arrancar que volar sin el mapa)."""
+        name = str(self.get_parameter('prior_map').value or '').strip()
+        if not name:
+            return
+        try:
+            self.get_logger().info(self._load_prior(name))
+        except PriorMapError as exc:
+            raise ValueError(f'prior_map = {name!r}: {exc}') from exc
+
+    def _publish_prior(self):
+        with self.lock:
+            status = self.mapper.prior_status(with_offset=True)
+        msg = PriorMapStatus()
+        self._set_stamp(msg.header, self._now())
+        msg.header.frame_id = 'ned'
+        msg.name = status['name']
+        msg.loaded = status['loaded']
+        msg.hits = max(0, status['hits'])
+        for field in ('agreement', 'anchor_n', 'anchor_e', 'offset_m', 'offset_yaw_deg'):
+            setattr(msg, field, float(status[field]))
+        self.pub_prior.publish(msg)
 
 
 def main(args=None):

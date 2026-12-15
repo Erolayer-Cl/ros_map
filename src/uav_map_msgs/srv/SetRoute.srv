@@ -1,0 +1,13 @@
+# Ruta sobre el mapa previo (/mission/route).
+#
+# points: en NED del mapa (relativos al despegue del mapeo): x = norte,
+# y = este, z = altura sobre el despegue en metros (0 = route.altitude).
+# fly = false sólo valida (A* tramo por tramo) y devuelve el camino;
+# fly = true además despega si la validación pasa.
+geometry_msgs/Point[] points
+bool fly
+---
+bool success
+string message
+geometry_msgs/Point[] path     # camino A* completo (x = norte, y = este)
+float32 length                 # metros

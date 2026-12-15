@@ -175,7 +175,13 @@ class ConfigValidationTest(unittest.TestCase):
                     {'safety.geofence': [0.0, 0.0, 1.0]},
                     {'nav.yaw_mode': 'loco'}, {'cruise_speed': float('nan')},
                     {'avoid.stop_distance': 0.5},
-                    {'avoid.creep_speed': 0.0}, {'avoid.creep_min_travel': -1.0}):
+                    {'avoid.creep_speed': 0.0}, {'avoid.creep_min_travel': -1.0},
+                    # Ruta sobre un mapa guardado (docs/mapa-y-ruta.md).
+                    {'allowed_missions': 'mapeo,volar'},
+                    {'route.max_points': 0}, {'route.max_unknown_fraction': 1.5},
+                    {'route.min_agreement': 0.1}, {'route.max_offset': 3.0},
+                    {'route.max_offset_yaw_deg': 30.0}, {'route.check_timeout': 0.0},
+                    {'route.max_anchor_distance': float('nan')}):
             errors, _ = self.check(**bad)
             self.assertTrue(errors, f'{bad} debería ser un error')
 

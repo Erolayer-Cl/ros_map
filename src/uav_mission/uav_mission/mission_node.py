@@ -11,9 +11,11 @@ Adaptador ROS de `mission_core.MissionCore`. Como en el repo de referencia,
     ros2 service call /mission/resume std_srvs/srv/Trigger
     ros2 service call /mission/cancel std_srvs/srv/Trigger   # vuelve y aterriza
     ros2 service call /mission/abort  std_srvs/srv/Trigger   # aterriza donde está
+    ros2 service call /mission/route  uav_map_msgs/srv/SetRoute \
+        "{points: [{x: 4.5, y: 1.0}, {x: 2.0, y: 2.0}], fly: false}"  # ruta sobre el mapa previo
 
-Entradas: posición y estado de PX4, `/obstacles/sectors` y `/map` de
-mapper_node. Salidas: setpoints, comandos, `/mission/status`, y `/mission/path`
+Entradas: posición y estado de PX4, `/obstacles/sectors`, `/map` y
+`/map/prior` de mapper_node. Salidas: setpoints, comandos, `/mission/status`, y `/mission/path`
 (el camino A* actual, para verlo en Foxglove).
 
 Hilos: el lazo de control corre a 20 Hz en su propio grupo de callbacks; el A*
@@ -28,7 +30,7 @@ import threading
 import numpy as np
 import rclpy
 import rclpy.executors  # ExternalShutdownException en main()
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import Point, PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
@@ -38,9 +40,11 @@ from std_srvs.srv import Trigger
 
 from px4_msgs.msg import (OffboardControlMode, TrajectorySetpoint, VehicleCommand,
                           VehicleLocalPosition, VehicleStatus)
-from uav_map_msgs.msg import MissionStatus, ObstacleSectors, WallArray
+from uav_map_msgs.msg import MissionStatus, ObstacleSectors, PriorMapStatus, WallArray
+from uav_map_msgs.srv import SetRoute
 
-from uav_mission.mission_core import DEFAULTS, FLYING_STATES, MissionCore, MissionType, State
+from uav_mission.mission_core import (DEFAULTS, FLYING_STATES, MissionCore, MissionType, State,
+                                      check_route)
 from uav_mission.planner import PlanResult
 from uav_wall_mapping.guard import GuardedNodeMixin, spin_lanes
 from uav_wall_mapping.occupancy import GridSnapshot
@@ -60,6 +64,7 @@ SECTORS_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                          history=HistoryPolicy.KEEP_LAST, depth=1)
 
 assert {s.value for s in State} <= set(range(13)), 'State tiene que coincidir con MissionStatus'
+assert MissionType.ROUTE == MissionStatus.MISSION_ROUTE, 'MissionType tiene que coincidir con MissionStatus'
 
 
 class MissionNode(GuardedNodeMixin, Node):
@@ -116,11 +121,15 @@ class MissionNode(GuardedNodeMixin, Node):
                                  SECTORS_QOS, callback_group=inputs)
         self.create_subscription(OccupancyGrid, '/map', self._on_map, MAP_QOS, callback_group=inputs)
         self.create_subscription(WallArray, '/walls', self._on_walls, MAP_QOS, callback_group=inputs)
+        self.create_subscription(PriorMapStatus, '/map/prior', self._on_prior, 2,
+                                 callback_group=inputs)
 
         for name, handler in (('start', self._srv_start), ('map', self._srv_map),
                               ('pause', self._srv_pause), ('resume', self._srv_resume),
                               ('cancel', self._srv_cancel), ('abort', self._srv_abort)):
             self.create_service(Trigger, f'/mission/{name}', handler, callback_group=inputs)
+        # En el carril del A*: validar una ruta larga no frena entradas ni servicios.
+        self.create_service(SetRoute, '/mission/route', self._srv_route, callback_group=planning)
 
         self.cli_map_reset = self.create_client(Trigger, '/map/reset')
         self.cli_map_save = self.create_client(Trigger, '/map/save')
@@ -228,6 +237,13 @@ class MissionNode(GuardedNodeMixin, Node):
         with self.lock:
             self.core.update_walls_summary(msg.flat_count, msg.irregular_count, msg.obstacle_count)
 
+    def _on_prior(self, msg):
+        status = {name: getattr(msg, name) for name in (
+            'name', 'loaded', 'agreement', 'hits', 'anchor_n', 'anchor_e',
+            'offset_m', 'offset_yaw_deg')}
+        with self.lock:
+            self.core.update_prior(status)
+
     # ------------------------------------------------------------------
     # Servicios
     # ------------------------------------------------------------------
@@ -249,6 +265,30 @@ class MissionNode(GuardedNodeMixin, Node):
 
     def _srv_map(self, request, response):
         return self._call(self.core.start_mapping, response)
+
+    def _srv_route(self, request, response):
+        """`/mission/route`: preparar con lock, validar (A* por tramo) sin lock y
+        arrancar con lock. Así el lazo de control nunca espera al A*."""
+        points = [(p.x, p.y, p.z) for p in request.points]
+        with self.lock:
+            ok, message, job = self.core.prepare_route(points, self._now())
+        if ok:
+            check = check_route(self.planner, job)
+            with self.lock:
+                if request.fly:
+                    ok, message = self.core.start_route(job, check, self._now())
+                else:
+                    self.core.route_check = check
+                    ok, message = check.ok, check.message
+            response.path = [Point(x=float(n), y=float(e), z=0.0) for n, e in check.path()]
+            response.length = float(check.length)
+        response.success = bool(ok)
+        response.message = message
+        if ok:
+            self.get_logger().info(f'ruta: {message}')
+        else:
+            self.get_logger().warn(f'ruta rechazada: {message}')
+        return response
 
     def _srv_pause(self, request, response):
         return self._call(self.core.pause, response)

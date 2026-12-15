@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (dashboard_node, load_sala, mapper_node, mission_node,  # noqa: E402
                      sala_panel, scenario_mission, with_sala)
 
+from uav_mission import sala as sala_cfg  # noqa: E402
 from uav_mission.sala import SIM_OVERLAYS, SIM_SENSORS, SIM_STEREO  # noqa: E402
 
 SENSORS = dict(SIM_SENSORS)
@@ -117,7 +118,8 @@ def _setup(context):
     # para ensayar las pruebas físicas con el mismo launch que el dron real.
     if LaunchConfiguration('stack').perform(context).lower() == 'false':
         return actions
-    actions += [mapper_node(config, sim_time),
+    mapper_extra = dict(sim_time, **(sala_cfg.mapper_params(cfg) if cfg is not None else {}))
+    actions += [mapper_node(config, mapper_extra),
                 mission_node(dict(overrides, **sim_time), kind if auto else '')]
     panel_extra['info.position'] = POSITION_LABELS.get(
         LaunchConfiguration('posicion').perform(context), '')

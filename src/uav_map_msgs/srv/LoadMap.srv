@@ -1,0 +1,9 @@
+# Carga un mapa guardado como mapa previo del mapper (/map/load).
+#
+# name: nombre base en output_dir (sin "_grid.npz"), como lo lista el panel.
+# Sólo con el dron en tierra: el mapa se ancla al punto donde está ahora
+# (mismo lugar y rumbo que el despegue con el que se mapeó). Vacío = descargar.
+string name
+---
+bool success
+string message

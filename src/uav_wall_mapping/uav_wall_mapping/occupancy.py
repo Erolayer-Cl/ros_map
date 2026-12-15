@@ -19,6 +19,12 @@ from dataclasses import dataclass
 import numpy as np
 
 
+# "Impactos" que se le dan a una celda ocupada del mapa previo: muchos, para
+# que el olvido de lo efímero (`forget_transient`, <= 10 impactos) no la borre.
+# La vacían los rayos que la atraviesan, como a cualquier otra.
+PRIOR_HIT_COUNT = 1000
+
+
 def logit(p):
     return math.log(p / (1.0 - p))
 
@@ -313,6 +319,47 @@ class OccupancyGrid2D:
         target = inside & ~known
         self.log_odds[rr0:rr1, cc0:cc1][target] = 0.0
         known[target] = True
+
+    def seed(self, origin_n, origin_e, logodds, known, top=None, views=None):
+        """Escribe un mapa previo en las celdas que los sensores todavía no vieron.
+
+        `logodds`/`known`/`top` vienen alineados al grillado de esta grilla
+        (`prior_map.resample`), con su esquina en (`origin_n`, `origin_e`).
+        `views`: (K, 4) n, e, vista_n, vista_e de las celdas ocupadas, para que
+        el extractor sepa de qué lado se vio cada pared. Lo ya visto en vivo no
+        se toca: el sensor manda. Las celdas ocupadas sembradas no son
+        "efímeras" (`forget_transient`): se las da por vistas muchas veces.
+        Devuelve cuántas celdas sembró.
+        """
+        logodds = np.asarray(logodds, dtype=np.float32)
+        rows, cols = logodds.shape
+        res = self.resolution
+        self.ensure_contains(np.array([[origin_n, origin_e],
+                                       [origin_n + rows * res, origin_e + cols * res]]),
+                             margin=res)
+        r0 = int(round((origin_n - self.origin_n) / res))
+        c0 = int(round((origin_e - self.origin_e) / res))
+        rr0, cc0 = max(0, r0), max(0, c0)
+        rr1, cc1 = min(self.shape[0], r0 + rows), min(self.shape[1], c0 + cols)
+        if rr0 >= rr1 or cc0 >= cc1:
+            return 0
+        src = (slice(rr0 - r0, rr1 - r0), slice(cc0 - c0, cc1 - c0))
+        dst = (slice(rr0, rr1), slice(cc0, cc1))
+        target = np.asarray(known, dtype=bool)[src] & ~self.known[dst]
+        self.log_odds[dst][target] = logodds[src][target]
+        self.known[dst][target] = True
+        occupied = target & (logodds[src] >= self.occ_l)
+        self.hit_count[dst][occupied] = PRIOR_HIT_COUNT
+        if top is not None:
+            self.top[dst][target] = np.asarray(top, dtype=np.float32)[src][target]
+        if views is not None and len(views):
+            v = np.asarray(views, dtype=float).reshape(-1, 4)
+            vr, vc = self.to_cells(v[:, :2])
+            ok = (vr >= 0) & (vr < self.shape[0]) & (vc >= 0) & (vc < self.shape[1])
+            vr, vc, v = vr[ok], vc[ok], v[ok]
+            fresh = self.hit_count[vr, vc] == PRIOR_HIT_COUNT
+            self.view[vr[fresh], vc[fresh]] = v[fresh, 2:4].astype(np.float32)
+        return int(np.count_nonzero(target))
 
     def forget_transient(self, now, max_age, max_hits, center_ne=None, radius=None):
         """Olvida (vuelve a desconocido) celdas ocupadas que se vieron pocas

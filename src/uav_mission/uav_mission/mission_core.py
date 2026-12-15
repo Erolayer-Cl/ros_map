@@ -7,14 +7,20 @@ lo que sale (setpoint, comandos, estado). Separarlo así permite correr la
 misión entera en un intérprete pelado contra un mundo simulado
 (`uav_sim/closed_loop.py`) y probar el esquive y el mapeo sin Unreal ni ROS.
 
-Dos misiones:
+Tres misiones:
 
 - **Waypoints** (`/mission/start`): vuela la lista `waypoints` esquivando.
 - **Mapeo** (`/mission/map`): explora el área `map_mission.area` (fronteras o
   barrido), dibuja las paredes en el mapa, guarda los archivos y vuelve.
+- **Ruta** (`/mission/route`): sobre un mapa ya escaneado y cargado
+  (`/map/load`), vuela los puntos marcados en el panel. La ruta se valida
+  entera antes de despegar (`planner.validate_route`) y, tras el giro de 360°,
+  se comprueba que lo que se ve coincide con el mapa (`_route_anchor_problem`).
 
 Coordenadas: NED de PX4. `waypoints` y `map_mission.area` son **relativos al
-punto de despegue** (norte, este) y las alturas son positivas hacia arriba.
+punto de despegue** (norte, este) y las alturas son positivas hacia arriba. Los
+puntos de una ruta están en el marco del mapa (el de `/map`), como se marcan
+en el panel.
 """
 
 import math
@@ -25,7 +31,8 @@ import numpy as np
 from uav_mission.avoidance import AvoidConfig, VfhAvoider, angle_diff, wrap_pi
 from uav_mission.exploration import (coverage, find_frontiers, lawnmower_waypoints,
                                      select_frontier)
-from uav_mission.planner import GridPlanner, path_lookahead, path_remaining_length
+from uav_mission.planner import (GridPlanner, path_lookahead, path_remaining_length,
+                                 validate_route)
 
 
 class State(IntEnum):
@@ -49,6 +56,12 @@ class MissionType(IntEnum):
     NONE = 0
     WAYPOINTS = 1
     MAPPING = 2
+    ROUTE = 3
+
+
+# Nombre de cada misión en `allowed_missions`.
+MISSION_NAMES = {MissionType.WAYPOINTS: 'waypoints', MissionType.MAPPING: 'mapeo',
+                 MissionType.ROUTE: 'ruta'}
 
 
 # Estados en los que este nodo maneja el dron y tiene que sostener el flujo de
@@ -63,8 +76,9 @@ DEFAULTS = {
     'takeoff_altitude': 3.0,
     'land_at_end': True,
     'waypoint_hold': 0.0,               # s quieto en cada waypoint (etapa `hover` de las pruebas)
-    # Qué misiones se pueden empezar: todas | waypoints | mapeo | ninguna. Lo
-    # fija cada etapa de `./sala.sh hitl` (p. ej. en `hover` no se puede mapear).
+    # Qué misiones se pueden empezar: todas | ninguna | una lista separada por
+    # comas de waypoints, mapeo, ruta. Lo fija cada etapa de `./sala.sh hitl`
+    # (p. ej. en `hover` no se puede mapear).
     'allowed_missions': 'todas',
     # --- vuelo ---
     'cruise_speed': 1.5,                # m/s
@@ -134,6 +148,17 @@ DEFAULTS = {
     'map_mission.max_goal_failures': 12,
     'map_mission.max_frontier_repeats': 3,
     'scan.yaw_rate': 0.6,
+    # --- misión de ruta sobre un mapa guardado (docs/mapa-y-ruta.md) ---
+    'route.altitude': 2.5,              # m sobre el despegue (la del mapeo: misma franja)
+    'route.max_points': 20,
+    'route.max_unknown_fraction': 0.25, # del camino de cada tramo que puede ir por zona sin mapear
+    'route.max_anchor_distance': 0.5,   # m que el dron se puede haber movido desde que se cargó el mapa
+    # Chequeo del ancla tras el giro de 360° (prior_map.py): con menos
+    # concordancia o más corrimiento, el dron aterriza en el despegue.
+    'route.min_agreement': 0.6,
+    'route.max_offset': 0.5,            # m
+    'route.max_offset_yaw_deg': 5.0,
+    'route.check_timeout': 15.0,        # s más de giro esperando datos para el chequeo
     # --- failsafes (docs/evasion-entornos-reales.md) ---
     'nav.pose_timeout': 0.5,            # s sin posición válida de PX4: frenar (hold)
     'nav.pose_loss_land_after': 2.0,    # s sin posición: aterrizar en el lugar (0 = nunca)
@@ -157,8 +182,19 @@ ENUM_PARAMS = {
     'map_mission.strategy': ('frontier', 'lawnmower'),
     'avoid.on_failure': ('return', 'hold', 'skip'),
     'avoid.on_return_failure': ('land', 'hold'),
-    'allowed_missions': ('todas', 'waypoints', 'mapeo', 'ninguna'),
 }
+ALLOWED_MISSION_WORDS = ('todas', 'ninguna') + tuple(MISSION_NAMES.values())
+
+# Sin mapa previo (o mientras no llega `/map/prior`). NaN = "no sé".
+NO_PRIOR = {'name': '', 'loaded': False, 'agreement': math.nan, 'hits': 0,
+            'anchor_n': math.nan, 'anchor_e': math.nan, 'offset_m': math.nan,
+            'offset_yaw_deg': math.nan}
+WAIT_FOR_DATA = 'esperando datos'   # resultado del chequeo del ancla: todavía no se sabe
+
+
+def allowed_mission_names(value):
+    """'mapeo, ruta' -> {'mapeo', 'ruta'} (palabras sueltas, sin espacios)."""
+    return {word.strip() for word in str(value or '').split(',') if word.strip()}
 
 
 def validate_params(p):
@@ -216,7 +252,7 @@ def validate_params(p):
     lo, hi = num('safety.min_altitude'), num('safety.max_altitude')
     if not lo < hi:
         errors.append(f'safety.min_altitude ({lo}) tiene que ser menor que max_altitude ({hi})')
-    for name in ('takeoff_altitude', 'map_mission.altitude'):
+    for name in ('takeoff_altitude', 'map_mission.altitude', 'route.altitude'):
         v = num(name)
         if math.isfinite(v) and not lo <= v <= hi:
             warnings.append(f'{name} = {v} m queda fuera de [{lo}, {hi}]: se recorta '
@@ -251,11 +287,48 @@ def validate_params(p):
     for name, allowed in ENUM_PARAMS.items():
         if p(name) not in allowed:
             errors.append(f'{name} = {p(name)!r}: tiene que ser uno de {list(allowed)}')
+    words = allowed_mission_names(p('allowed_missions'))
+    if not words or not words <= set(ALLOWED_MISSION_WORDS):
+        errors.append(f'allowed_missions = {p("allowed_missions")!r}: palabras de '
+                      f'{list(ALLOWED_MISSION_WORDS)} separadas por comas')
+    errors.extend(_route_param_errors(num))
     if not p('avoid.enabled'):
         warnings.append('avoid.enabled = false: el dron vuela SIN evasión')
     elif not p('avoid.require_sensors'):
         warnings.append('avoid.require_sensors = false: puede despegar sin datos de obstáculos')
     return errors, warnings
+
+
+def check_route(planner, job):
+    """Segundo paso de `/mission/route`: valida la ruta de `prepare_route`.
+    Sin estado ni lock: el nodo lo corre fuera del lazo de control."""
+    return validate_route(planner, job['snapshot'], job['start'],
+                          [p[:2] for p in job['points']], fence=job['fence'],
+                          max_unknown_fraction=job['max_unknown_fraction'])
+
+
+def _route_param_errors(num):
+    """Reglas de `route.*`. Un chequeo del ancla apagado (concordancia 0,
+    corrimiento enorme) es un error: es lo único que frena una ruta volada
+    sobre un mapa corrido (otra marca de despegue, otro rumbo)."""
+    out = []
+    if not num('route.altitude') > 0.0:
+        out.append('route.altitude: tiene que ser > 0')
+    if not 1 <= num('route.max_points') <= 100:
+        out.append('route.max_points: entre 1 y 100')
+    if not 0.0 <= num('route.max_unknown_fraction') <= 1.0:
+        out.append('route.max_unknown_fraction: entre 0 y 1')
+    if not 0.0 < num('route.max_anchor_distance') <= 2.0:
+        out.append('route.max_anchor_distance: entre 0 y 2 m')
+    if not 0.3 <= num('route.min_agreement') <= 1.0:
+        out.append('route.min_agreement: entre 0.3 y 1 (más bajo no detecta un mapa corrido)')
+    if not 0.0 < num('route.max_offset') <= 1.0:
+        out.append('route.max_offset: entre 0 y 1 m')
+    if not 0.0 < num('route.max_offset_yaw_deg') <= 10.0:
+        out.append('route.max_offset_yaw_deg: entre 0 y 10°')
+    if not num('route.check_timeout') > 0.0:
+        out.append('route.check_timeout: tiene que ser > 0')
+    return out
 
 
 def distance_2d(a, b):
@@ -292,6 +365,10 @@ class MissionCore:
         self._sectors_seen_age = None
         self._fov_scale = 1.0
         self.snapshot = None
+        self.prior = dict(NO_PRIOR)   # estado del mapa previo (mapper_core.prior_status)
+        self._route_checked = False
+        self._route_check_since = None
+        self.route_check = None       # último RouteCheck (el camino se dibuja en el panel)
         self.walls_summary = (0, 0, 0)
         self._input_rejects = {}      # entradas descartadas por inválidas, por tipo
 
@@ -517,6 +594,25 @@ class MissionCore:
             return
         self.snapshot = snapshot
 
+    def update_prior(self, status):
+        """Estado del mapa previo que publica el mapper (`PriorMapStatus`).
+
+        Lo que no es un número finito queda en NaN ("no sé"): el chequeo del
+        ancla espera en vez de aprobar con basura.
+        """
+        clean = dict(NO_PRIOR)
+        try:
+            clean['name'] = str(status.get('name', ''))[:120]
+            clean['loaded'] = bool(status.get('loaded', False))
+            clean['hits'] = int(status.get('hits', 0) or 0)
+            for key in ('agreement', 'anchor_n', 'anchor_e', 'offset_m', 'offset_yaw_deg'):
+                value = float(status.get(key, math.nan))
+                clean[key] = value if math.isfinite(value) else math.nan
+        except (AttributeError, TypeError, ValueError):
+            self._warn_input('prior', 'estado del mapa previo ignorado: no es un dict válido')
+            return
+        self.prior = clean
+
     def update_walls_summary(self, flat, irregular, obstacles):
         self.walls_summary = (int(flat), int(irregular), int(obstacles))
 
@@ -581,10 +677,101 @@ class MissionCore:
 
     def _allowed(self, kind):
         allowed = self.p('allowed_missions')
-        if allowed in ('todas', kind):
+        words = allowed_mission_names(allowed)
+        if 'todas' in words or kind in words:
             return True, ''
         return False, (f'en esta etapa no se permite la misión de {kind} '
                        f'(allowed_missions = {allowed})')
+
+    def prepare_route(self, points, now):
+        """Primer paso de `/mission/route`, con el lock del nodo: chequeos
+        baratos y los datos para validar la ruta AFUERA del lock (el A* de
+        varios tramos puede tardar más que un ciclo de control).
+
+        `points`: [(n, e) o (n, e, altura)] en el marco del mapa; altura <= 0
+        o ausente = `route.altitude`. Devuelve `(ok, motivo, trabajo)`.
+        """
+        ok, why = self._allowed('ruta')
+        if not ok:
+            return False, why, None
+        ok, why = self._can_start(now)
+        if not ok:
+            return False, why, None
+        ok, why = self._prior_ready()
+        if not ok:
+            return False, why, None
+        route, why = self._clean_route(points)
+        if route is None:
+            return False, why, None
+        job = {'snapshot': self.snapshot, 'start': (self.position[0], self.position[1]),
+               'points': route, 'fence': self._route_fence(route, self.position),
+               'max_unknown_fraction': float(self.p('route.max_unknown_fraction'))}
+        return True, '', job
+
+    def start_route(self, job, check, now):
+        """Último paso de `/mission/route`, de nuevo con el lock: arranca si la
+        validación (`planner.validate_route`) aprobó y nada cambió mientras."""
+        self.route_check = check
+        if not check.ok:
+            return False, f'ruta rechazada: {check.message}'
+        ok, why = self._can_start(now)
+        if not ok:
+            return False, why
+        if distance_2d(self.position, job['start']) > float(self.p('route.max_anchor_distance')):
+            return False, 'el dron se movió mientras se validaba la ruta: volver a pedirla'
+        self._waypoints = list(job['points'])
+        self._begin(MissionType.ROUTE, now)
+        return True, f'misión de ruta iniciada: {check.message}'
+
+    def request_route(self, points, now, planner=None):
+        """Los tres pasos de una vez (simulación offline y pruebas, sin lock)."""
+        ok, why, job = self.prepare_route(points, now)
+        if not ok:
+            return False, why
+        check = check_route(planner or self.make_planner(), job)
+        return self.start_route(job, check, now)
+
+    def _prior_ready(self):
+        """¿Hay un mapa previo anclado donde está el dron ahora?"""
+        prior = self.prior
+        if not prior['loaded']:
+            return False, 'no hay un mapa cargado: elegir uno en "Cargar mapa" (con el dron en tierra)'
+        moved = math.hypot(self.position[0] - prior['anchor_n'], self.position[1] - prior['anchor_e'])
+        if not moved <= float(self.p('route.max_anchor_distance')):
+            return False, (f'el dron está a {moved:.1f} m de donde se cargó el mapa: ponerlo en la '
+                           'marca de despegue y volver a cargarlo')
+        return True, ''
+
+    def _clean_route(self, points):
+        """Lista de (n, e, altura) válida, o (None, motivo)."""
+        default_alt = float(self.p('route.altitude'))
+        try:
+            raw = [tuple(float(v) for v in p) for p in (points or [])]
+        except (TypeError, ValueError):
+            return None, 'puntos de la ruta: tienen que ser números'
+        if not raw:
+            return None, 'la ruta no tiene puntos'
+        if len(raw) > int(self.p('route.max_points')):
+            return None, f'demasiados puntos ({len(raw)}; máximo {int(self.p("route.max_points"))})'
+        route = []
+        for i, p in enumerate(raw):
+            if len(p) not in (2, 3) or not all(math.isfinite(v) for v in p):
+                return None, f'punto {i}: hacen falta norte, este (y altura) finitos'
+            altitude = p[2] if len(p) == 3 and p[2] > 0.0 else default_alt
+            route.append((p[0], p[1], altitude))
+        return route, ''
+
+    def _route_fence(self, route, start):
+        """Geocerca de la ruta (absoluta): la explícita, o la caja que encierra
+        el despegue y los puntos más `safety.geofence_margin`."""
+        fence = [float(v) for v in (self.p('safety.geofence') or [])]
+        if len(fence) == 4:
+            return (start[0] + min(fence[0], fence[2]), start[1] + min(fence[1], fence[3]),
+                    start[0] + max(fence[0], fence[2]), start[1] + max(fence[1], fence[3]))
+        margin = float(self.p('safety.geofence_margin'))
+        ns = [p[0] for p in route] + [start[0]]
+        es = [p[1] for p in route] + [start[1]]
+        return (min(ns) - margin, min(es) - margin, max(ns) + margin, max(es) + margin)
 
     def start_waypoints(self, now):
         ok, why = self._allowed('waypoints')
@@ -673,6 +860,8 @@ class MissionCore:
         self.goals_reached = 0
         self._land_requested = False
         self._paused_from = None
+        self._route_checked = False
+        self._route_check_since = None
         self.avoider.reset()
         airborne = self.armed and self.offboard and self.state == State.HOLD
         if not airborne:
@@ -700,6 +889,8 @@ class MissionCore:
     def _mission_altitude(self):
         if self.mission == MissionType.MAPPING:
             return float(self.p('map_mission.altitude'))
+        if self.mission == MissionType.ROUTE:
+            return float(self.p('route.altitude'))
         return float(self.p('takeoff_altitude'))
 
     def _altitude_down(self, altitude):
@@ -903,6 +1094,8 @@ class MissionCore:
             n0, e0, n1, e1 = self._map_area
             self._fence = (min(n0, n1) - margin, min(e0, e1) - margin,
                            max(n0, n1) + margin, max(e0, e1) + margin)
+        elif self.mission == MissionType.ROUTE:
+            self._fence = self._route_fence(self._waypoints, self.home)
         else:
             self._fence = None
         self._fence_warned = False
@@ -1006,7 +1199,10 @@ class MissionCore:
             self._mission_flow_start(now)
 
     def _mission_flow_start(self, now):
-        if self.mission == MissionType.MAPPING and self.p('map_mission.spin_at_start'):
+        # La ruta siempre gira: es lo que le da al chequeo del ancla una vista
+        # de toda la sala para comparar con el mapa.
+        if self.mission == MissionType.ROUTE or (
+                self.mission == MissionType.MAPPING and self.p('map_mission.spin_at_start')):
             self._start_scan(now)
             return
         self._next_goal(now)
@@ -1022,10 +1218,55 @@ class MissionCore:
         step = float(self.p('scan.yaw_rate')) * self._dt
         self._yaw_sp = wrap_pi(self._yaw_sp + step)
         self._scan_swept += step
-        if self._scan_swept >= 2.0 * math.pi:
-            self._next_goal(now)
-        else:
+        if self._scan_swept < 2.0 * math.pi:
             self.message = f'barriendo {math.degrees(self._scan_swept):.0f}° de 360°'
+            return
+        if self.mission == MissionType.ROUTE and not self._route_checked:
+            self._check_route_anchor(now)
+            return
+        self._next_goal(now)
+
+    def _check_route_anchor(self, now):
+        """Tras el giro: ¿lo que se ve coincide con el mapa cargado? Si no,
+        aterriza en el despegue (el dron está encima). Sin datos todavía,
+        sigue girando hasta `route.check_timeout`."""
+        if self._route_check_since is None:
+            self._route_check_since = now
+        problem = self._route_anchor_problem()
+        if problem is None:
+            self._route_checked = True
+            self.log('info', f'mapa confirmado: concordancia {self.prior["agreement"]:.0%}, '
+                             f'corrimiento {self.prior["offset_m"]:.2f} m / '
+                             f'{self.prior["offset_yaw_deg"]:.1f}°')
+            self._next_goal(now)
+        elif problem == WAIT_FOR_DATA:
+            if now - self._route_check_since > float(self.p('route.check_timeout')):
+                self._request_land('no se pudo comparar lo que se ve con el mapa (sin datos '
+                                   'del sensor): aterrizando en el despegue')
+            else:
+                self.message = 'comparando lo que se ve con el mapa cargado...'
+        else:
+            self.log('warn', f'el mapa no coincide: {problem}')
+            self._request_land(f'el mapa no coincide con la sala ({problem}): ¿se despegó en '
+                               'la misma marca y mirando igual? Aterrizando en el despegue')
+
+    def _route_anchor_problem(self):
+        """None = el mapa coincide; WAIT_FOR_DATA = no se sabe todavía; si no,
+        el motivo. Mira el corrimiento estimado además de la concordancia: en
+        una sala rectangular 1.5 m corrido todavía coincide 69 %."""
+        prior = self.prior
+        if not prior['loaded']:
+            return 'se perdió el mapa cargado'
+        agreement, offset, yaw = prior['agreement'], prior['offset_m'], prior['offset_yaw_deg']
+        if not (math.isfinite(agreement) and math.isfinite(offset) and math.isfinite(yaw)):
+            return WAIT_FOR_DATA
+        if agreement < float(self.p('route.min_agreement')):
+            return f'sólo {agreement:.0%} de lo visto cae sobre una pared del mapa'
+        if offset > float(self.p('route.max_offset')):
+            return f'el mapa está corrido {offset:.1f} m'
+        if abs(yaw) > float(self.p('route.max_offset_yaw_deg')):
+            return f'el mapa está girado {abs(yaw):.0f}°'
+        return None
 
     def _hold(self):
         if self._hold_anchor is None:
@@ -1037,17 +1278,21 @@ class MissionCore:
     # Elección del próximo objetivo
     # ------------------------------------------------------------------
     def _next_goal(self, now):
-        if self.mission == MissionType.WAYPOINTS:
+        if self.mission in (MissionType.WAYPOINTS, MissionType.ROUTE):
+            what = 'waypoints' if self.mission == MissionType.WAYPOINTS else 'ruta'
             if self._wp_index >= len(self._waypoints):
                 if self.p('land_at_end'):
-                    self._go_home(now, 'waypoints completados: volviendo')
+                    self._go_home(now, f'{what} completada: volviendo')
                 else:
                     self._paused_from = None
-                    self._enter(State.HOLD, 'waypoints completados: manteniendo posición')
+                    self._enter(State.HOLD, f'{what} completada: manteniendo posición')
                 return
             n, e, alt = self._waypoints[self._wp_index]
-            self._set_goal(self.home[0] + n, self.home[1] + e, alt,
-                           f'waypoint {self._wp_index}', now)
+            # Los waypoints son relativos al despegue; los puntos de una ruta
+            # ya están en el marco del mapa.
+            base = self.home if self.mission == MissionType.WAYPOINTS else (0.0, 0.0)
+            label = 'waypoint' if self.mission == MissionType.WAYPOINTS else 'punto'
+            self._set_goal(base[0] + n, base[1] + e, alt, f'{label} {self._wp_index}', now)
             return
 
         if self.mission == MissionType.MAPPING:
@@ -1162,7 +1407,7 @@ class MissionCore:
         if self.state == State.RETURN:
             self._request_land('sobre el punto de despegue: aterrizando')
             return
-        if self.mission == MissionType.WAYPOINTS:
+        if self.mission in (MissionType.WAYPOINTS, MissionType.ROUTE):
             hold = float(self.p('waypoint_hold') or 0.0)
             if hold > 0.0 and self._wp_hold_until is None:
                 # Quieto sobre el waypoint; _step_navigation vuelve acá al vencer.

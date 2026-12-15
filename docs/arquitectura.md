@@ -7,8 +7,8 @@ Cómo está armado el stack y por qué. Para instalar y probar, ver el `README.m
 | Paquete | Tipo | Qué tiene |
 |---|---|---|
 | `px4_msgs` | submódulo (rama `release/1.17`) | Mensajes de PX4 v1.17. |
-| `uav_map_msgs` | ament_cmake | `MissionStatus`, `Wall`, `WallArray`, `ObstacleSectors`. |
-| `uav_wall_mapping` | ament_python | `mapper_node` + módulos puros: grilla, vóxeles, sectores, paredes, exportación. |
+| `uav_map_msgs` | ament_cmake | `MissionStatus`, `Wall`, `WallArray`, `ObstacleSectors`, `PriorMapStatus`; srv `LoadMap`, `SetRoute`. |
+| `uav_wall_mapping` | ament_python | `mapper_node` + módulos puros: grilla, vóxeles, sectores, paredes, exportación, mapa previo (`prior_map`). |
 | `uav_mission` | ament_python | `mission_node` + módulos puros: máquina de estados, VFH+, A*, exploración. |
 | `uav_sim` | ament_python | Escenarios YAML, mundo simulado, `fake_px4_world`, `sim_offline`, `spawn_scenario`. |
 
@@ -181,6 +181,20 @@ IDLE → ARMING → TAKEOFF → SCAN (360°) → NAVIGATE/AVOID a la frontera m�
 - **Barrido (`lawnmower`):** zig-zag sobre el área, carriles cada `lane_spacing`.
 - Al terminar llama a `/map/save` de mapper_node: PGM+YAML (nav2), PNG, SVG con
   cotas, JSON de paredes y PLY 3D.
+
+## 6b. Ruta sobre un mapa guardado (`/mission/route`)
+
+Ver [mapa-y-ruta.md](mapa-y-ruta.md). Resumen:
+
+```
+/map/load (en tierra) → el mapa guardado se siembra en la grilla, anclado al despegue de hoy
+/mission/route → validate_route (A* por tramo, en tierra) → ARMING → TAKEOFF → SCAN 360°
+   → ¿concordancia >= 0.6 y corrimiento <= 0.5 m / 5°? ── no ──► RETURN → LAND
+   → sí: NAVIGATE/AVOID punto por punto → RETURN → LAND → DONE
+```
+
+El mapa guardado es evidencia previa en la misma grilla log-odds (ocupado 1.5,
+libre −0.2): lo que ven los sensores lo corrige como a cualquier dato.
 
 ## 7. Seguridad
 

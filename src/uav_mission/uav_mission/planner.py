@@ -400,6 +400,108 @@ def path_lookahead(path, position_ne, lookahead):
     return tuple(pts[-1])
 
 
+# ----------------------------------------------------------------------
+# Ruta sobre un mapa ya escaneado: se valida ENTERA antes de despegar
+# ----------------------------------------------------------------------
+# Libre conocido: el mapa previo sembrado deja lo libre en ~27 % y lo dudoso
+# (camino recorrido, bordes vistos una vez) en 50 %.
+ROUTE_FREE_VALUE = 49
+ROUTE_REJECTIONS = {
+    'sin_mapa': 'no hay mapa: cargar un mapa guardado primero',
+    'sin_puntos': 'la ruta no tiene puntos',
+    'no_finito': 'el punto {i} no es un número válido',
+    'geocerca': 'el punto {i} ({n:.1f}, {e:.1f}) queda fuera de la geocerca',
+    'desconocido': 'el punto {i} ({n:.1f}, {e:.1f}) cae en una zona sin mapear',
+    'ocupado': 'el punto {i} ({n:.1f}, {e:.1f}) cae sobre una pared u obstáculo',
+    'pegado': ('el punto {i} ({n:.1f}, {e:.1f}) está a menos de {margen:.2f} m de un '
+               'obstáculo: el dron no entra'),
+    'inalcanzable': 'no hay camino hasta el punto {i} ({n:.1f}, {e:.1f}): {motivo}',
+    'zona_sin_mapear': ('el camino hasta el punto {i} pasa {pct:.0f} % por zona sin mapear '
+                        '(máximo {max_pct:.0f} %)'),
+}
+
+
+@dataclass
+class RouteCheck:
+    ok: bool
+    message: str
+    legs: list = field(default_factory=list)   # un camino A* [(n, e), ...] por tramo
+    length: float = 0.0                         # m en total
+    failed_index: int = -1                      # punto que no pasó (-1 = ninguno)
+
+    def path(self):
+        """Todos los tramos unidos, para dibujarlos en el panel."""
+        out = []
+        for leg in self.legs:
+            out.extend(leg if not out else leg[1:])
+        return out
+
+
+def _reject(key, index=-1, **values):
+    return RouteCheck(ok=False, message=ROUTE_REJECTIONS[key].format(i=index, **values),
+                      failed_index=index)
+
+
+def unknown_fraction(snapshot, path):
+    """Fracción del largo del camino que pasa por celdas desconocidas."""
+    if len(path) < 2:
+        return 0.0
+    pts = np.asarray(path, dtype=float)
+    step = snapshot.resolution / 2.0
+    samples = []
+    for a, b in zip(pts[:-1], pts[1:]):
+        n = max(2, int(math.ceil(float(np.hypot(*(b - a))) / step)))
+        samples.append(a + np.linspace(0.0, 1.0, n)[:, None] * (b - a))
+    pts = np.vstack(samples)
+    unknown = sum(1 for n, e in pts if snapshot.value_at(n, e) < 0)
+    return unknown / len(pts)
+
+
+def validate_route(planner, snapshot, start_ne, points_ne, fence=None,
+                   max_unknown_fraction=0.25):
+    """¿Se puede volar esta ruta sobre el mapa que hay? Antes de despegar.
+
+    Cada punto tiene que caer en espacio libre CONOCIDO, a más del inflado del
+    A* de cualquier obstáculo, dentro de la geocerca (n0, e0, n1, e1
+    absolutos) y alcanzable desde el anterior por un camino que no pase
+    mayormente por zona sin mapear. El primer tramo sale de `start_ne`.
+    El primer problema encontrado se devuelve como mensaje para el usuario.
+    """
+    if snapshot is None:
+        return _reject('sin_mapa')
+    if not points_ne:
+        return _reject('sin_puntos')
+    legs, total, previous = [], 0.0, (float(start_ne[0]), float(start_ne[1]))
+    for i, point in enumerate(points_ne):
+        try:
+            n, e = float(point[0]), float(point[1])
+        except (TypeError, ValueError, IndexError):
+            return _reject('no_finito', i)
+        if not (math.isfinite(n) and math.isfinite(e)):
+            return _reject('no_finito', i)
+        if fence is not None and not (fence[0] <= n <= fence[2] and fence[1] <= e <= fence[3]):
+            return _reject('geocerca', i, n=n, e=e)
+        value = snapshot.value_at(n, e)
+        if value < 0:
+            return _reject('desconocido', i, n=n, e=e)
+        if value > ROUTE_FREE_VALUE:
+            return _reject('ocupado', i, n=n, e=e)
+        result = planner.plan(snapshot, previous, (n, e))
+        if not result.ok:
+            return _reject('inalcanzable', i, n=n, e=e, motivo=result.reason)
+        if result.goal_adjusted:
+            return _reject('pegado', i, n=n, e=e, margen=planner.inflation_radius)
+        fraction = unknown_fraction(snapshot, result.path)
+        if fraction > max_unknown_fraction:
+            return _reject('zona_sin_mapear', i, pct=100 * fraction,
+                           max_pct=100 * max_unknown_fraction)
+        legs.append([(float(p[0]), float(p[1])) for p in result.path])
+        total += _path_length(result.path)
+        previous = (n, e)
+    return RouteCheck(ok=True, message=f'ruta válida: {len(points_ne)} puntos, {total:.1f} m',
+                      legs=legs, length=total)
+
+
 def path_remaining_length(path, position_ne):
     """Metros que faltan por el camino, desde la proyección del dron hasta el
     final, más lo que el dron está corrido del camino.

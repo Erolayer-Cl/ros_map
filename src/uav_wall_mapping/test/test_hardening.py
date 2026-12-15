@@ -130,7 +130,10 @@ class MapperConfigTest(unittest.TestCase):
                     {'sector_timeout': float('nan')}, {'pass_over_margin': -0.1},
                     {'pass_over_margin': float('nan')}, {'blind_min_points': -1},
                     {'blind_echo_age': 0.0}, {'blind_echo_age': float('nan')},
-                    {'blind_after': -1.0}, {'blind_after': float('nan')}):
+                    {'blind_after': -1.0}, {'blind_after': float('nan')},
+                    # Mapa previo: ocupado firme pero corregible, libre débil.
+                    {'prior_occupied_logodds': 0.5}, {'prior_occupied_logodds': 9.0},
+                    {'prior_free_logodds': 0.1}, {'prior_free_logodds': -5.0}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 WallMapper(MapperConfig(**bad))
 

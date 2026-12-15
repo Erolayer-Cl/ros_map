@@ -3,6 +3,10 @@
 #
 #   ./sala.sh sitl         simulación completa (Gazebo + PX4 SITL); el dron despega y mapea solo
 #                          (gazebo = sitl, nombre viejo)
+#   ./sala.sh mapear       lo mismo, pero SIEMPRE despega y mapea solo; guarda el mapa en ~/ros_map_mapas
+#   ./sala.sh mapas        lista los mapas guardados (nombre, fecha, paredes)
+#   ./sala.sh ruta <mapa>  simulación con ese mapa cargado, el dron en tierra esperando:
+#                          en el panel se marcan los puntos y se vuela la ruta (docs/mapa-y-ruta.md)
 #   ./sala.sh falso        simulación liviana sin Gazebo (PX4 y sensor falsos, sólo ROS 2)
 #   ./sala.sh dron         en la Jetson del dron real: agente uXRCE-DDS por serie + stack + panel
 #   ./sala.sh hitl <etapa> prueba física por etapas (banco, a_mano, manual, hover, obstaculo,
@@ -26,7 +30,7 @@ SALA=$(cd "$(dirname "$SALA")" && pwd)/$(basename "$SALA")
 ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
 INSTALL_DIR="${INSTALL_DIR:-$DIR/install}"
 export ROS_SETUP INSTALL_DIR
-export PYTHONPATH="$DIR/src/uav_mission:$DIR/src/uav_dashboard${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$DIR/src/uav_mission:$DIR/src/uav_dashboard:$DIR/src/uav_wall_mapping${PYTHONPATH:+:$PYTHONPATH}"
 
 # Valor de sala.yaml (ya validado).
 valor() { python3 -m uav_mission.sala "$SALA" --valor "$1"; }
@@ -134,12 +138,44 @@ case "${1:-}" in
     revisar
     ;;
 
-  sitl|gazebo)
+  mapas)
+    python3 - "${MAPAS_DIR:-$HOME/ros_map_mapas}" <<'PY'
+import sys
+from uav_wall_mapping.prior_map import list_maps
+maps = list_maps(sys.argv[1])
+print(f'Mapas en {sys.argv[1]}: {len(maps)}')
+for m in maps:
+    print(f"  {m['name']}  {m.get('fecha', '')}  planas={m.get('planas', '?')} "
+          f"irregulares={m.get('irregulares', '?')} obstaculos={m.get('obstaculos', '?')}")
+PY
+    ;;
+
+  sitl|gazebo|mapear|ruta)
+    if [ "$1" = "ruta" ]; then
+      NOMBRE="${2:-}"
+      [ -n "$NOMBRE" ] || { echo "❌ Uso: ./sala.sh ruta <mapa>   (los nombres: ./sala.sh mapas)"; exit 1; }
+      [ -f "${MAPAS_DIR:-$HOME/ros_map_mapas}/${NOMBRE%_grid.npz}_grid.npz" ] \
+        || { echo "❌ No existe el mapa '$NOMBRE'. Los que hay: ./sala.sh mapas"; exit 1; }
+    fi
+    if [ "$1" = "mapear" ] || [ "$1" = "ruta" ]; then
+      # Copia de sala.yaml con lo que pide el modo; la del usuario no se toca.
+      COPIA=$(mktemp /tmp/sala_XXXXXX.yaml)
+      if [ "$1" = "ruta" ]; then
+        sed -e "s|^  mapa_previo: .*|  mapa_previo: '${NOMBRE%_grid.npz}'|" \
+            -e 's|^  arranque_automatico: .*|  arranque_automatico: false|' "$SALA" > "$COPIA"
+        grep -q "^  mapa_previo: '" "$COPIA" || { echo "❌ Falta 'mapa_previo:' en $SALA"; exit 1; }
+      else
+        sed -e 's|^  arranque_automatico: .*|  arranque_automatico: true|' \
+            -e "s|^  mapa_previo: .*|  mapa_previo: ''|" "$SALA" > "$COPIA"
+      fi
+      SALA="$COPIA"
+    fi
     revisar >/dev/null
     ros_listo
     aviso_panel
     ventana=$(valor simulacion.ventana)
     auto=$(valor simulacion.arranque_automatico)
+    [ "$1" = "ruta" ] && echo "🗺️  Mapa cargado: $NOMBRE. Panel → 'Marcar puntos' → 'Revisar ruta' → 'Volar ruta'"
     export SALA
     ESCENARIO=$(valor simulacion.escenario) SENSOR=$(valor simulacion.dron) \
     POSICION=$(valor simulacion.posicion_efectiva) PANEL_PORT=$(valor panel.puerto) \

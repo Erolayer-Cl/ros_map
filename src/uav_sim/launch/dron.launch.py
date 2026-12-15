@@ -26,8 +26,9 @@ IMX219-83) y tiene que publicar la nube que espera el perfil del sensor
 
 La misión NO despega sola: espera "Mapear sala" en el panel (o
 `ros2 service call /mission/map std_srvs/srv/Trigger`). Desde ahí es autónoma:
-explora, escanea, vuelve y aterriza. Fuera de una etapa sólo se puede mapear:
-la misión por waypoints (sus valores por defecto van a 15 m) queda bloqueada.
+explora, escanea, vuelve y aterriza. Fuera de una etapa se puede mapear o volar
+una ruta sobre un mapa guardado (validada sobre espacio libre conocido); la
+misión por waypoints (sus valores por defecto van a 15 m) queda bloqueada.
 """
 import os
 import sys
@@ -65,7 +66,7 @@ def _setup(context):
         config = tuple(arg('perfil').split(','))
         sensor_label = ' + '.join(config)
     overrides = sala_cfg.mission_params(cfg)
-    overrides['allowed_missions'] = 'mapeo'   # uso normal: sólo "Mapear sala"
+    overrides['allowed_missions'] = 'mapeo,ruta'   # uso normal: "Mapear sala" y "Volar ruta"
     if stage:
         overrides = hitl.mission_overrides(stage, overrides)
     launch_mission = not replay and (not stage or hitl.STAGES[stage]['mision'])
@@ -77,7 +78,7 @@ def _setup(context):
 
     use_sim_time = replay or simulated      # el reloj de la grabación o el de Gazebo
     clock = {'use_sim_time': True} if use_sim_time else None
-    actions = [mapper_node(config, clock)]
+    actions = [mapper_node(config, dict(clock or {}, **sala_cfg.mapper_params(cfg)))]
     if launch_mission:
         actions.append(mission_node(dict(overrides, **(clock or {})), ''))
 

@@ -9,11 +9,13 @@ Corre exactamente las mismas clases que los nodos (`MissionCore`, `WallMapper`,
 - generar el mapa esperado de cada caso de prueba y compararlo con el de Unreal.
 
     python3 -m uav_sim.closed_loop --escenario 06_habitacion --mision mapeo --salida /tmp/mapas
+    python3 -m uav_sim.closed_loop --escenario 16_casa_obstaculos --mision ruta --ruta "3,2;6,-3"
     ros2 run uav_sim sim_offline --escenario 02_pared_irregular --mision waypoints
 """
 
 import argparse
 import math
+import os
 import sys
 import time
 from collections import deque
@@ -21,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from uav_mission.mission_core import DEFAULTS, MissionCore, State
+from uav_mission.mission_core import DEFAULTS, MissionCore, State, check_route
 from uav_sim.scenario import list_scenarios, load_scenario, mission_overrides
 from uav_sim.world import LidarModel, RangefinderModel, SimVehicle, World
 from uav_wall_mapping.cloud import classify_range
@@ -29,6 +31,7 @@ from uav_wall_mapping.export import save_map_bundle
 from uav_wall_mapping.geometry import SensorMount
 from uav_wall_mapping.mapper_core import MapperConfig, WallMapper
 from uav_wall_mapping.pose_buffer import PoseBuffer
+from uav_wall_mapping.prior_map import PriorMapError, list_maps, load_prior
 from uav_wall_mapping.walls import FLAT, IRREGULAR, OBSTACLE
 
 END_STATES = {State.DONE, State.FAILED, State.PREEMPTED, State.ABORTED}
@@ -74,7 +77,8 @@ def _self_hits_sensor(lidar, points_frd):
 
 def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, overrides=None,
         out_dir=None, collision_radius=None, seed=0, verbose=False, panel=None, realtime=0.0,
-        auto_start=True, rangefinders=None):
+        auto_start=True, rangefinders=None, prior=None, prior_offset=(0.0, 0.0, 0.0),
+        route=None, maps_dir=None, mapper_overrides=None):
     """Simula la misión. `collision_radius`: distancia (centro del dron a la
     superficie) que cuenta como choque; por defecto `avoid.robot_radius`.
 
@@ -91,7 +95,12 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
 
     `rangefinders`: telémetros de un rayo (`RangefinderModel` o dicts, p. ej.
     un TF-Luna al frente); por defecto `simulacion.telemetros` del escenario.
-    Entran al mapper como en mapper_node (`range.topics`)."""
+    Entran al mapper como en mapper_node (`range.topics`).
+
+    Misión `ruta`: `prior` es el mapa guardado (`prior_map.PriorMap`) que se
+    carga con el dron en tierra, `prior_offset` (n, e, rumbo en rad) simula
+    haber despegado corrido de la marca, y `route` son los puntos [(n, e)] en
+    el marco del mapa. `maps_dir`: carpeta de mapas para "Cargar mapa" del panel."""
     if isinstance(scenario, str):
         scenario = load_scenario(scenario)
     params = mission_params(scenario, mission, overrides)
@@ -113,6 +122,7 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
     mount = SensorMount(position_frd=lidar.mount_frd, rpy_deg=lidar.mount_rpy_deg, axes='flu')
     mapper_kwargs = dict(sensor_fov_deg=float(lidar.horizontal_fov_deg))
     mapper_kwargs.update(sim.get('mapper', {}) or {})
+    mapper_kwargs.update(mapper_overrides or {})
     mapper = WallMapper(MapperConfig(**mapper_kwargs))
     if rangefinders is None:
         rangefinders = sim.get('telemetros') or []
@@ -144,8 +154,10 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
                          wind=wind.get('velocidad'), gusts=float(wind.get('rafagas', 0.0)),
                          gust_period=float(wind.get('periodo', 6.0)))
 
+    if prior is not None:
+        log('info', mapper.load_prior(prior, vehicle.position, prior_offset))
     t = 0.0
-    next_scan = next_map = next_walls = 0.0
+    next_scan = next_map = next_walls = next_prior = 0.0
     started = False
     min_clear = math.inf
     collided = False
@@ -217,6 +229,10 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
         if t >= next_map:
             next_map += 0.5
             core.update_map(mapper.snapshot(t))
+        if t >= next_prior:
+            # Como mapper_node: /map/prior a 1 Hz, con el corrimiento estimado.
+            next_prior += 1.0
+            core.update_prior(mapper.prior_status(with_offset=True))
         if t >= next_walls:
             next_walls += 2.0
             walls = mapper.extract_walls()
@@ -226,11 +242,16 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
 
         # --- misión ---
         while commands is not None and not commands.empty():
-            name, reply = commands.get_nowait()
-            reply(*_panel_command(core, mapper, name, t, out_dir, scenario, mission))
+            name, args, reply = commands.get_nowait()
+            reply(*_panel_command(core, mapper, name, args, t, out_dir, scenario, mission,
+                                  planner, vehicle, maps_dir or out_dir))
             started = started or core.state not in END_STATES | {State.IDLE}
         if not started and auto_start and t >= 0.5:
-            ok, msg = (core.start_mapping(t) if mission == 'mapeo' else core.start_waypoints(t))
+            core.update_prior(mapper.prior_status())
+            starters = {'mapeo': lambda: core.start_mapping(t),
+                        'waypoints': lambda: core.start_waypoints(t),
+                        'ruta': lambda: core.request_route(route, t, planner)}
+            ok, msg = starters[mission]()
             log('info', f'inicio: {msg}')
             if not ok:
                 break
@@ -293,12 +314,64 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
         trajectory=list(mapper.trajectory), log=logs)
 
 
-def _panel_command(core, mapper, name, t, out_dir, scenario, mission):
+def map_then_route(map_scenario, route, fly_scenario=None, out_dir=None, prior_offset=(0.0, 0.0, 0.0),
+                   map_time=600.0, route_time=400.0, verbose=False, overrides=None,
+                   flight_kwargs=None):
+    """Mapea `map_scenario`, guarda el mapa, lo vuelve a cargar y vuela `route`
+    en `fly_scenario` (por defecto el mismo; otro = la sala cambió: un mueble
+    movido). `flight_kwargs` va a `run()` del vuelo (p. ej. otro sensor:
+    `lidar`, `mapper_overrides`, `rangefinders`). Devuelve (resultado del
+    mapeo, resultado de la ruta)."""
+    import tempfile
+    tmp = None
+    if out_dir is None:
+        tmp = tempfile.TemporaryDirectory()
+        out_dir = tmp.name
+    try:
+        mapping = run(map_scenario, 'mapeo', max_time=map_time, out_dir=out_dir, verbose=verbose)
+        name = f'{mapping.scenario}_mapeo'
+        prior = load_prior(out_dir, name)
+        flight = run(fly_scenario or map_scenario, 'ruta', max_time=route_time, prior=prior,
+                     prior_offset=prior_offset, route=route, verbose=verbose,
+                     overrides=overrides, **(flight_kwargs or {}))
+        return mapping, flight
+    finally:
+        if tmp is not None:
+            tmp.cleanup()
+
+
+def parse_route(text):
+    """'n,e;n,e,alt' -> [(n, e), (n, e, alt)] (para la línea de comandos)."""
+    out = []
+    for chunk in (text or '').split(';'):
+        if chunk.strip():
+            out.append(tuple(float(v) for v in chunk.split(',')))
+    return out
+
+
+def _panel_command(core, mapper, name, args, t, out_dir, scenario, mission, planner,
+                   vehicle, maps_dir):
     """Una orden del panel, como la ejecutarían mission_node / mapper_node."""
     actions = {'map': core.start_mapping, 'start': core.start_waypoints, 'pause': core.pause,
                'resume': core.resume, 'cancel': core.cancel, 'abort': core.abort}
     if name in actions:
         return actions[name](t)
+    if name in ('route', 'route_check'):
+        core.update_prior(mapper.prior_status())
+        points = (args or {}).get('points')
+        if name == 'route':
+            return core.request_route(points, t, planner)
+        ok, why, job = core.prepare_route(points, t)
+        if not ok:
+            return False, why
+        core.route_check = check_route(planner, job)
+        return core.route_check.ok, core.route_check.message
+    if name == 'map_load':
+        try:
+            prior = load_prior(maps_dir, (args or {}).get('name'))
+            return True, mapper.load_prior(prior, vehicle.position)
+        except PriorMapError as exc:
+            return False, str(exc)
     if name == 'map_reset':
         mapper.reset()
         return True, 'mapa borrado'
@@ -321,6 +394,9 @@ def _feed_panel(panel, core, mapper, vehicle, t, dt):
     if step % 4 == 0:                       # 5 Hz, como /mission/status
         panel.update_status(core.status())
         panel.update_path([(p[0], p[1]) for p in (core._path or [])])
+        panel.update_prior(mapper.prior_status())
+        if core.route_check is not None:
+            panel.update_route_plan(core.route_check.path())
         info = mapper.sector_info(t, vehicle.position)
         bins = len(info.ranges)
         if bins:
@@ -367,8 +443,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Simulación offline (sin ROS ni Unreal) de un escenario.')
     parser.add_argument('--escenario', default='01_pared_plana',
                         help=f'nombre o ruta .yaml. Disponibles: {", ".join(list_scenarios())}')
-    parser.add_argument('--mision', choices=('mapeo', 'waypoints'), default=None,
+    parser.add_argument('--mision', choices=('mapeo', 'waypoints', 'ruta'), default=None,
                         help='por defecto, la que indique el escenario')
+    parser.add_argument('--ruta', default='',
+                        help='con --mision ruta: puntos "n,e;n,e;..." en el marco del mapa')
+    parser.add_argument('--mapa-previo', default='', metavar='CARPETA/NOMBRE',
+                        help='con --mision ruta: mapa guardado a cargar (sin esto se mapea antes)')
+    parser.add_argument('--despegue-corrido', default='0,0,0', metavar='N,E,GRADOS',
+                        help='con --mision ruta: simula despegar corrido de la marca')
     parser.add_argument('--salida', default=None,
                         help='carpeta donde guardar el mapa (sin esto no se guarda nada)')
     parser.add_argument('--tiempo', type=float, default=600.0, help='tiempo simulado máximo (s)')
@@ -384,6 +466,8 @@ def main(argv=None):
     if args.panel is not None:
         return _main_panel(args)
 
+    if args.mision == 'ruta':
+        return _main_route(args)
     names = list_scenarios() if args.todos else [args.escenario]
     failed = False
     for name in names:
@@ -395,6 +479,24 @@ def main(argv=None):
         print()
         failed |= result.collided or result.final_state != 'DONE'
     return 1 if failed else 0
+
+
+def _main_route(args):
+    """Vuela una ruta sobre un mapa guardado (o mapea primero el escenario)."""
+    route = parse_route(args.ruta)
+    dn, de, yaw_deg = (float(v) for v in args.despegue_corrido.split(','))
+    offset = (dn, de, math.radians(yaw_deg))
+    if args.mapa_previo:
+        directory, name = os.path.split(args.mapa_previo)
+        result = run(args.escenario, 'ruta', max_time=args.tiempo, verbose=args.verbose,
+                     prior=load_prior(directory or '.', name), prior_offset=offset, route=route)
+    else:
+        mapping, result = map_then_route(args.escenario, route, out_dir=args.salida,
+                                         prior_offset=offset, verbose=args.verbose)
+        print(summarize(mapping))
+        print()
+    print(summarize(result))
+    return 1 if result.collided or result.final_state != 'DONE' else 0
 
 
 def _main_panel(args):
@@ -409,27 +511,30 @@ def _main_panel(args):
     state = DashboardState()
     state.pending_commands = queue.Queue()
 
-    def handler(name):
+    def handler(name, args=None):
         done = threading.Event()
         box = {}
 
         def reply(ok, message):
             box['r'] = (ok, message)
             done.set()
-        state.pending_commands.put((name, reply))
+        state.pending_commands.put((name, args, reply))
         if not done.wait(5.0):
             return False, 'la simulación no respondió'
         return box['r']
 
     # Simulación en la PC: sólo localhost, HTTP y sin token (nada que proteger).
-    server = DashboardServer(state, handler, host='127.0.0.1', port=args.panel).start()
+    maps_dir = args.salida or os.path.expanduser('~/ros_map_mapas')
+    server = DashboardServer(state, handler, host='127.0.0.1', port=args.panel,
+                             maps_lister=lambda: list_maps(maps_dir)).start()
     print(f'Panel en {server.url}  (Ctrl-C para salir)')
     try:
         while True:
             max_time = 1e9 if args.esperar_orden else args.tiempo
             result = run(scenario, mission, max_time=max_time, out_dir=args.salida,
                          verbose=args.verbose, panel=state, realtime=max(args.velocidad, 0.01),
-                         auto_start=not args.esperar_orden)
+                         auto_start=not args.esperar_orden and mission != 'ruta',
+                         maps_dir=maps_dir)
             print(summarize(result))
             if not args.esperar_orden:
                 print('Misión terminada; el panel sigue abierto (Ctrl-C para salir).')

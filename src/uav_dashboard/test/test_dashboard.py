@@ -131,6 +131,58 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(code, 404)                       # GET nunca ejecuta órdenes
         self.assertEqual(self.calls, ['pause', 'abort'])
 
+    def _post_json(self, name, body):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        req = urllib.request.Request(f'{self.base}/api/cmd/{name}', method='POST', data=data,
+                                     headers={'X-Panel': '1', 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read())
+
+    def test_ruta_y_mapa_guardado(self):
+        received = []
+        server = DashboardServer(self.state, lambda name, args=None: (received.append((name, args))
+                                                                      or (True, 'ok')),
+                                 host='127.0.0.1', port=0,
+                                 maps_lister=lambda: [{'name': 'mapa_1', 'fecha': 'hoy'}]).start()
+        base, self.base = self.base, server.url.rstrip('/')
+        try:
+            code, _, body = _request(self.base + '/api/maps')
+            self.assertEqual(json.loads(body)['maps'][0]['name'], 'mapa_1')
+            self.assertEqual(self._post_json('route', {'points': [[1, 2], [3.5, -4]]}), (200, {'ok': True, 'message': 'ok'}))
+            self.assertEqual(received[-1], ('route', {'points': [(1.0, 2.0), (3.5, -4.0)]}))
+            self.assertEqual(self._post_json('map_load', {'name': 'mapa_1'})[0], 200)
+            self.assertEqual(received[-1], ('map_load', {'name': 'mapa_1'}))
+            bad = {'route': [{'points': []}, {'points': [[1]]}, {'points': [['a', 2]]},
+                             {'points': [[1e9, 0]]}, {'points': [[True, 1]]},
+                             {'points': [[0, 0]] * 21}, [], b'{roto', b'\xff\xfe'],
+                   'map_load': [{'name': '../../etc/passwd'}, {'name': ''}, {'name': '.x'},
+                                {'name': 7}, {}]}
+            for name, bodies in bad.items():
+                for body in bodies:
+                    code, reply = self._post_json(name, body)
+                    self.assertEqual((code, reply['ok']), (400, False), f'{name} {body!r}')
+            self.assertEqual(len(received), 2)            # nada inválido llegó al handler
+            # Sin cuerpo en una orden que no lleva: sigue llamando como antes.
+            self.assertEqual(self._post_json('pause', b'')[0], 200)
+            self.assertEqual(received[-1], ('pause', None))
+        finally:
+            server.stop()
+            self.base = base
+
+    def test_estado_del_mapa_previo_y_camino(self):
+        self.state.update_prior({'name': 'sala', 'loaded': True, 'agreement': float('nan'),
+                                 'hits': 3, 'offset_m': 0.12, 'offset_yaw_deg': float('inf')})
+        self.state.update_route_plan([(0.0, 0.0), (1.0, float('nan')), (2.0, 1.0)])
+        s = json.loads(_request(self.base + '/api/state')[2])
+        self.assertEqual(s['prior']['name'], 'sala')
+        self.assertIsNone(s['prior']['agreement'])
+        self.assertIsNone(s['prior']['offset_yaw_deg'])
+        self.assertEqual(s['route_plan'], [[0.0, 0.0], [2.0, 1.0]])
+        self.assertIn('mapa cargado: sala', s['events'][-1]['text'])
+
     def test_token_y_solo_lectura(self):
         server = DashboardServer(self.state, lambda n: (True, ''), host='127.0.0.1', port=0,
                                  token='s3creto').start()

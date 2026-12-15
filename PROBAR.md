@@ -29,6 +29,67 @@ En el mapa: paredes azules (planas), naranjas (irregulares), magenta (obstáculo
 
 Cortar: **Ctrl-C** (aterriza primero) o `./sala.sh parar`.
 
+## 2b. Pipeline: mapear → guardar → volar una ruta marcada en el panel
+
+```
+1. ./sala.sh mapear        el dron despega, mapea solo, vuelve y aterriza
+        │                  → guarda el mapa en ~/ros_map_mapas/mapa_<fecha>_*  (incluye _grid.npz)
+2. ./sala.sh mapas         lista los mapas guardados
+3. ./sala.sh ruta <mapa>   arranca de nuevo, el mapa YA cargado, el dron en tierra
+        │                  (mismo despegue y rumbo que al mapear: en simulación es automático)
+4. Panel https://localhost:8443/ → "Mapa guardado y ruta":
+        Marcar puntos (clic en el plano) → Revisar ruta → Volar ruta
+5. despega → gira 360° → "mapa confirmado" → recorre los puntos → vuelve → aterriza
+```
+
+Comandos (desde `~/Workspace/UAV_lab/Code/ros_map`, en Ubuntu/WSL):
+
+```bash
+export ROS_SETUP=/opt/ros/jazzy/setup.bash   # Jazzy; con Humble no hace falta
+./sala.sh parar                              # limpiar corridas viejas
+
+./sala.sh mapear                             # 1. mapea con lo que diga config/sala.yaml (~2-10 min)
+./sala.sh parar
+./sala.sh mapas                              # 2. anotar el nombre
+
+./sala.sh ruta mapa_20261215_145914          # 3. casa 15 (vacía)  -> panel, marcar y volar
+./sala.sh parar                              #    (siempre parar antes de otra corrida: PX4 guarda estado)
+./sala.sh ruta mapa_20261215_144622          #    casa 16 (amueblada)
+```
+
+Ya hay dos mapas hechos con el dron `lidar` (cobertura 86 %):
+`mapa_20261215_145914` = casa 15 vacía, `mapa_20261215_144622` = casa 16 amueblada.
+Para hacer uno con otro escenario o dron, editar `simulacion.escenario` /
+`simulacion.dron` en `config/sala.yaml` y correr `./sala.sh mapear`. Ojo: con el
+dron de hoy (`actual_tfluna`, estéreo) la cobertura es menor y el mapa tiene huecos;
+en una ruta el dron no entra a lo que no está mapeado (la validación lo rechaza).
+
+En el panel:
+1. Elegir el mapa en la lista y **Cargar mapa** (ya viene cargado con `./sala.sh ruta`; sirve para cambiar).
+2. **Marcar puntos**: cada clic agrega un punto (arrastrar mueve la vista). Probar con
+   unos 3-4 puntos dentro de la casa, p. ej. cerca de (4.5, 1), (11.5, 0.5), (13, -3).
+3. **Revisar ruta**: dibuja el camino A* o dice qué punto falla (pared, sin mapear, pegado a un obstáculo...).
+4. **Volar ruta**.
+
+Sin panel (misma ruta de ejemplo, x = norte, y = este, en metros desde el despegue):
+
+```bash
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/config/fastdds_shm.xml ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+ros2 service call /mission/route uav_map_msgs/srv/SetRoute \
+  "{points: [{x: 4.5, y: 1.0}, {x: 11.5, y: 0.5}, {x: 13.0, y: -3.0}, {x: 2.0, y: 2.0}], fly: false}"   # false = sólo revisa
+ros2 topic echo --once /map/prior          # concordancia del mapa con lo que ve el dron
+```
+
+Pruebas sin Gazebo (segundos): `./run_tests.sh rapido` y
+`PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m unittest src/uav_sim/test/test_route.py`.
+
+Tiene que pasar: concordancia ≈ 100 % ("mapa confirmado") y `DONE` al final. Para
+ver la protección: mover el dron del despegue (en Gazebo,
+`PX4_GZ_MODEL_POSE="0.8,0,0,0,0,1.5708" ./sala.sh ruta <mapa>`): el dron gira,
+dice "el mapa no coincide" y aterriza sin recorrer la ruta.
+Detalle y límites: [docs/mapa-y-ruta.md](docs/mapa-y-ruta.md).
+
 ## 3. Cambiar algo (todo en `config/sala.yaml`)
 
 | Qué | Clave | Valores |
@@ -37,6 +98,8 @@ Cortar: **Ctrl-C** (aterriza primero) o `./sala.sh parar`.
 | Dron | `simulacion.dron` | `actual_tfluna` (el de hoy), `actual` (sin TF-Luna), `ideal` (cámara de profundidad), `lidar` |
 | Sin ventana de Gazebo | `simulacion.ventana` | `false` (más rápido) |
 | Esperar la orden | `simulacion.arranque_automatico` | `false` → botón "Mapear sala" |
+| Mapa para la ruta | `sala.mapa_previo` | nombre de un mapa guardado (o "Cargar mapa" en el panel) |
+| Casa con un mueble movido | `simulacion.escenario` | `18_casa_obstaculos_movidos` (para volar el mapa de la 16) |
 
 ## Si algo falla
 

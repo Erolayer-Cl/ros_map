@@ -321,6 +321,9 @@ def mission_overrides(scenario, mission):
             out['map_mission.altitude'] = float(m['altura'])
         if 'estrategia' in m:
             out['map_mission.strategy'] = str(m['estrategia'])
+    if mission == 'ruta' and 'altura' in m:
+        # La ruta vuela a la altura del mapeo: la misma franja de la grilla.
+        out['route.altitude'] = float(m['altura'])
     for key, value in (m.get('parametros') or {}).items():
         out[key] = value
     return out

@@ -271,3 +271,53 @@ limpio. El ROS falso de `qa/` no lo puede probar (no tiene contexto).
 en `guard.lane` y CLAUDE.md); espacio en `stereo_node`.
 
 **Dónde:** `mission_node.py` (`main`), `guard.py` (`spin_lanes`, `lane`).
+
+## 14. Ruta sobre un mapa ya escaneado
+
+**Qué:**
+1. **Guardar para recargar**: `save_map_bundle` agrega `<nombre>_grid.npz`
+   (grilla sin pérdidas, `top`, lado de observación, despegue `home_ned`).
+2. **Cargar** (`prior_map.py`, `/map/load`, `sala.mapa_previo`): sólo en
+   tierra; el mapa se ancla al despegue de hoy y se siembra en la grilla como
+   evidencia previa (ocupado 1.5, libre −0.2), así lo vivo lo corrige.
+3. **Concordancia** (`/map/prior`): fracción de impactos junto a una pared del
+   mapa + corrimiento estimado por correlación (FFT, ±2.5 m, ±20°).
+4. **Misión `ruta`** (`/mission/route`, `SetRoute`): validada en tierra
+   (`planner.validate_route`, A* por tramo, motivos en `ROUTE_REJECTIONS`);
+   después del giro de 360° aterriza si el mapa no coincide (concordancia
+   < 0.6, corrimiento > 0.5 m o > 5°). Reglas en `validate_params`.
+5. **Panel**: lista de mapas, "Cargar mapa", clic para marcar puntos,
+   "Revisar ruta" (dibuja el camino A*) y "Volar ruta". POST con JSON validado.
+6. `sala.sh`: `mapear` (siempre despega y mapea), `mapas` (lista) y `ruta <mapa>`
+   (arranca con el mapa cargado y el dron esperando); no tocan `config/sala.yaml`.
+   Dos mapas de prueba en `~/ros_map_mapas` (casa 15 y casa 16, dron lidar, 86 %).
+7. Escenario `18_casa_obstaculos_movidos` (16 con una caja en el camino) y su
+   mundo Gazebo. Dron real: `allowed_missions: mapeo,ruta`.
+
+**Por qué:** el usuario pidió que, con un mapa escaneado, el dron sepa dónde
+está sin chocar y siga una ruta. Ubicación elegida: mismo despegue y rumbo
+(sin relocalización); ruta por clics; pruebas offline + ROS + Gazebo.
+
+**Lecciones:**
+- La concordancia sola no ve un mapa corrido: en una sala cuadrada, 1.5 m
+  daba 69 %. Hizo falta estimar el corrimiento.
+- La correlación con una máscara de "cerca de pared" tiene meseta: el rumbo
+  salía 5° en vez de 8°. Con pesos por anillo (1, 0.5, 0.25) es exacto.
+- Una caja en el punto ciego del lidar deja su esquina "libre" en el mapa:
+  R2 pasa a 0.49 m (sin mapa, 0.59). Documentado como límite.
+- `/map/load` vacío (descargar) en el aire borraba el mapa: ahora sólo en tierra.
+
+**Resultado:** unitarias 94 + 109 + 13 OK; robustez OK (con basura en los
+servicios nuevos); `./run_tests.sh` completo: 32 OK (R1–R4 incluidas); QA
+65/72, 0 choques (igual que antes); `colcon build` OK en Jazzy. ROS real
+(`fake_sim`): ruta completa, DONE. **Gazebo + PX4 SITL** (dron lidar, casa 16,
+PX4 reiniciado entre mapeo y vuelo): mapa cargado con 99.6 % de concordancia,
+ruta de 4 puntos volada hasta DONE. Con el dron puesto 0.8 m corrido: 71 % de
+concordancia (pasaría solo), corrimiento 0.75 m detectado, aterrizó sin volar
+la ruta. Falta: la misma prueba con la estéreo.
+
+**Dónde:** `uav_wall_mapping/{prior_map,occupancy,mapper_core,export,mapper_node}.py`,
+`uav_mission/{planner,mission_core,mission_node,sala}.py`,
+`uav_map_msgs/{msg/PriorMapStatus.msg,srv/LoadMap.srv,srv/SetRoute.srv}`,
+`uav_dashboard/{dashboard_core,dashboard_node}.py` + `web/index.html`,
+`uav_sim/closed_loop.py`, `qa/nodos/{fakeros,run_inject}.py`, docs/mapa-y-ruta.md.

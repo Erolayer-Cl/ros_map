@@ -93,7 +93,7 @@ class GazeboWorldTest(unittest.TestCase):
     def test_mundos_incluidos_al_dia(self):
         # Los .sdf versionados tienen que coincidir con lo que genera el YAML.
         for scenario in ('15_casa_cerrada', '06_habitacion', '16_casa_obstaculos',
-                         '17_sala_pared_lisa'):
+                         '17_sala_pared_lisa', '18_casa_obstaculos_movidos'):
             path = os.path.join(GAZEBO_DIR, 'worlds', world_name_for(scenario) + '.sdf')
             with open(path, encoding='utf-8') as fh:
                 self.assertEqual(fh.read(), scenario_to_sdf(scenario),

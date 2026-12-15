@@ -127,6 +127,38 @@ except Exception as exc:  # noqa: BLE001
     rejected_ok, again = False, None
     print('rechazo: excepción', repr(exc))
 print('rechazo con motivo:', rejected_ok, again.message if again else '')
+
+
+def garbage_services():
+    """Ruta y mapa previo con basura, con el dron en el aire: todo se rechaza
+    con un motivo, nada tira excepción y el mapa en vivo no se borra."""
+    Pt = F.Point
+    route, load = F.MAP_SRV['SetRoute'], F.MAP_SRV['LoadMap']
+    calls = [
+        ('/mission/route', route, {'points': [], 'fly': True}),
+        ('/mission/route', route, {'points': [Pt(x=NAN, y=1.0, z=0.0)], 'fly': True}),
+        ('/mission/route', route, {'points': [Pt(x=1.0, y=1.0, z=0.0)] * 1000, 'fly': False}),
+        ('/mission/route', route, {'points': [Pt(x=1e9, y=-1e9, z=1e9)], 'fly': True}),
+        ('/map/load', load, {'name': '../../etc/passwd'}),
+        ('/map/load', load, {'name': 'no_existe'}),
+        ('/map/load', load, {'name': ''}),          # descargar en el aire
+    ]
+    ok = True
+    for service, srv, fields in calls:
+        try:
+            res = F.call(service, srv, **fields)
+            good = (not res.success) and bool(res.message)
+        except Exception as exc:  # noqa: BLE001
+            good, res = False, exc
+        if not good:
+            print('servicio con basura NO rechazado:', service, fields, res)
+        ok = ok and good
+    return ok
+
+
+F.spin_for(5.0)
+services_ok = garbage_services()
+print('basura en ruta / mapa previo rechazada:', services_ok)
 injected = {}
 last = None
 t0 = F.CLOCK.t
@@ -154,6 +186,6 @@ print('setpoints no finitos:', bad_setpoints[:3])
 print('distancia mínima:', round(world.min_clearance, 2), 'choque:', world.collision_warned)
 final = statuses[-1][1] if statuses else None
 ok = (crash is None and final == 'DONE' and not bad_setpoints and not world.collision_warned
-      and rejected_ok)
+      and rejected_ok and services_ok)
 print('CAIDA:\n' + crash if crash else '', 'RESULTADO:', 'PASA' if ok else 'FALLA', final)
 sys.exit(0 if ok else 1)

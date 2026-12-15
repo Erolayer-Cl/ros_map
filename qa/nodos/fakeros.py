@@ -156,32 +156,55 @@ def _factory(typ, known):
     raise ValueError(f'tipo desconocido en .msg: {typ}')
 
 
+def _parse_fields(lines, known):
+    """(campos, constantes) de las líneas de un .msg (o de una mitad de un .srv)."""
+    import re as _re
+    fields, consts = {}, {}
+    for line in lines:
+        line = line.split('#', 1)[0].strip()
+        if not line:
+            continue
+        m = _re.match(r'(\S+)\s+(\w+)\s*=\s*(\S+)', line)
+        if m:
+            consts[m.group(2)] = int(m.group(3)) if m.group(3).lstrip('-').isdigit() else m.group(3)
+            continue
+        typ, name = line.split()[:2]
+        fields[name] = _factory(typ, known)
+    return fields, consts
+
+
 def load_map_msgs(directory=MAP_MSG_DIR):
     """Clases de uav_map_msgs leídas de los .msg del repo: así el ROS falso no
     queda atrás cuando se agrega un campo."""
     import os as _os
-    import re as _re
     out = {}
     pending = sorted(f for f in _os.listdir(directory) if f.endswith('.msg'))
     order = sorted(pending, key=lambda f: 0 if f == 'Wall.msg' else 1)
     for fname in order:
-        fields, consts = {}, {}
-        for line in open(_os.path.join(directory, fname)):
-            line = line.split('#', 1)[0].strip()
-            if not line:
-                continue
-            m = _re.match(r'(\S+)\s+(\w+)\s*=\s*(\S+)', line)
-            if m:
-                consts[m.group(2)] = int(m.group(3)) if m.group(3).lstrip('-').isdigit() else m.group(3)
-                continue
-            typ, name = line.split()[:2]
-            fields[name] = _factory(typ, out)
+        fields, consts = _parse_fields(open(_os.path.join(directory, fname)), out)
         cls = fname[:-4]
         out[cls] = msg_class(cls, fields, consts)
     return out
 
 
+def load_map_srvs(directory=_o.path.join(_o.path.dirname(MAP_MSG_DIR), 'srv')):
+    """Servicios de uav_map_msgs (LoadMap, SetRoute) leídos de los .srv."""
+    import os as _os
+    out = {}
+    if not _os.path.isdir(directory):
+        return out
+    for fname in sorted(f for f in _os.listdir(directory) if f.endswith('.srv')):
+        text = open(_os.path.join(directory, fname)).read()
+        request_text, response_text = text.split('\n---', 1)
+        cls = fname[:-4]
+        req = msg_class(cls + 'Request', *_parse_fields(request_text.splitlines(), MAP))
+        res = msg_class(cls + 'Response', *_parse_fields(response_text.splitlines(), MAP))
+        out[cls] = type(cls, (), {'Request': req, 'Response': res})
+    return out
+
+
 MAP = load_map_msgs()
+MAP_SRV = load_map_srvs()
 
 TriggerReq = msg_class('TriggerRequest', {})
 TriggerRes = msg_class('TriggerResponse', {'success': b0, 'message': s0})
@@ -254,14 +277,16 @@ class Publisher:
 
 
 class Client:
-    def __init__(self, name):
+    def __init__(self, name, srv_type=None):
         self.srv_name = name
+        self.srv_type = srv_type
 
     def service_is_ready(self):
         return self.srv_name in SERVICES
 
     def call_async(self, request):
-        res = SERVICES[self.srv_name](request, TriggerRes())
+        response = self.srv_type.Response() if self.srv_type is not None else TriggerRes()
+        res = SERVICES[self.srv_name](request, response)
 
         class Fut:
             def result(self_inner):
@@ -318,7 +343,7 @@ class Node:
         SERVICES[name] = cb
 
     def create_client(self, srv_type, name, **kw):
-        return Client(name)
+        return Client(name, srv_type)
 
     def destroy_node(self):
         pass
@@ -353,8 +378,12 @@ def spin_for(seconds, dt=0.01):
                 timer[1]()
 
 
-def call(service):
-    return SERVICES[service](TriggerReq(), TriggerRes())
+def call(service, srv_type=None, **fields):
+    """Llama un servicio; con `srv_type` (p. ej. MAP_SRV['SetRoute']) arma el
+    pedido con `fields`."""
+    if srv_type is None:
+        return SERVICES[service](TriggerReq(), TriggerRes())
+    return SERVICES[service](srv_type.Request(**fields), srv_type.Response())
 
 
 def install():
@@ -416,4 +445,4 @@ def install():
     mod('visualization_msgs'); mod('visualization_msgs.msg', Marker=Marker, MarkerArray=MarkerArray)
     mod('std_srvs'); mod('std_srvs.srv', Trigger=Trigger)
     mod('px4_msgs'); mod('px4_msgs.msg', **PX4)
-    mod('uav_map_msgs'); mod('uav_map_msgs.msg', **MAP)
+    mod('uav_map_msgs'); mod('uav_map_msgs.msg', **MAP); mod('uav_map_msgs.srv', **MAP_SRV)

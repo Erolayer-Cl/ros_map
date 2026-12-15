@@ -11,7 +11,10 @@ Python puro (stdlib + numpy), sin rclpy: lo usan `dashboard_node` (con ROS) y
     GET  /                  la página (web/index.html)
     GET  /api/state         JSON con todo menos la imagen del mapa
     GET  /api/map.png       la grilla como PNG (norte arriba, 1 px = 1 celda)
+    GET  /api/maps          mapas guardados que se pueden cargar (para la ruta)
     POST /api/cmd/<nombre>  orden (mapear, pausar, volver...) -> {"ok", "message"}
+                            `map_load`, `route` y `route_check` llevan un cuerpo
+                            JSON ({"name"} / {"points": [[n, e], ...]})
 
 Seguridad: el panel puede mandar a despegar o aterrizar al dron. Las órdenes
 sólo se aceptan por POST con la cabecera `X-Panel: 1` (un formulario de otra
@@ -43,7 +46,8 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 # Órdenes que entiende el panel: nombre -> (etiqueta, servicio ROS que llama el nodo).
 # "start" es la misión por waypoints: el botón sólo se ve en las etapas de
 # `./sala.sh hitl` que la usan (hover, obstaculo). Fuera de una etapa la misión
-# del dron real sólo permite mapear (allowed_missions), así que no hace nada.
+# del dron real sólo permite mapear y volar rutas (allowed_missions), así que
+# no hace nada.
 COMMANDS = {
     'map': ('Mapear sala', '/mission/map'),
     'start': ('Empezar prueba', '/mission/start'),
@@ -53,7 +57,51 @@ COMMANDS = {
     'abort': ('Aterrizar YA', '/mission/abort'),
     'map_save': ('Guardar mapa', '/map/save'),
     'map_reset': ('Borrar mapa', '/map/reset'),
+    # Con argumentos (ARG_PARSERS): mapa guardado + ruta (docs/mapa-y-ruta.md).
+    'map_load': ('Cargar mapa', '/map/load'),
+    'route_check': ('Revisar ruta', '/mission/route'),
+    'route': ('Volar ruta', '/mission/route'),
 }
+MAX_ROUTE_POINTS = 20
+MAX_COORDINATE = 1000.0   # m: un clic más lejos que esto es basura
+MAP_NAME_CHARS = set('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-')
+
+
+class BadArguments(ValueError):
+    """Cuerpo de una orden que no se acepta. El mensaje va al usuario."""
+
+
+def parse_map_load(body):
+    """{"name": "mapa_2026..."} -> {"name"}; sólo letras, números y _ . -"""
+    name = body.get('name') if isinstance(body, dict) else None
+    if not isinstance(name, str) or not 0 < len(name) <= 80 or name.startswith('.') \
+            or not set(name) <= MAP_NAME_CHARS:
+        raise BadArguments('nombre de mapa inválido')
+    return {'name': name}
+
+
+def parse_route(body):
+    """{"points": [[n, e], ...]} (marco del mapa) -> {"points": [(n, e), ...]}."""
+    points = body.get('points') if isinstance(body, dict) else None
+    if not isinstance(points, list) or not points:
+        raise BadArguments('la ruta no tiene puntos')
+    if len(points) > MAX_ROUTE_POINTS:
+        raise BadArguments(f'demasiados puntos ({len(points)}; máximo {MAX_ROUTE_POINTS})')
+    out = []
+    for i, p in enumerate(points):
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise BadArguments(f'punto {i}: hace falta [norte, este]')
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in p):
+            raise BadArguments(f'punto {i}: no son números')
+        n, e = float(p[0]), float(p[1])
+        if not (math.isfinite(n) and math.isfinite(e)) or max(abs(n), abs(e)) > MAX_COORDINATE:
+            raise BadArguments(f'punto {i}: fuera de rango')
+        out.append((n, e))
+    return {'points': out}
+
+
+# Órdenes que llevan cuerpo JSON: nombre -> validador (cuerpo -> argumentos).
+ARG_PARSERS = {'map_load': parse_map_load, 'route': parse_route, 'route_check': parse_route}
 
 WALL_KINDS = {0: 'plana', 1: 'irregular', 2: 'obstaculo'}
 TRAIL_STEP = 0.2       # m entre puntos del rastro
@@ -171,6 +219,8 @@ class DashboardState:
         self._info = {}
         self._position = None
         self._position_stamp = None
+        self._prior = None
+        self._route_plan = []
 
     # ---------------- entradas ----------------
     def set_info(self, **info):
@@ -246,6 +296,25 @@ class DashboardState:
             self._path = [(_num(n, 2), _num(e, 2)) for n, e in points_ne
                           if math.isfinite(n) and math.isfinite(e)]
 
+    def update_prior(self, status):
+        """Estado del mapa previo (`PriorMapStatus` / `mapper.prior_status()`)."""
+        with self._lock:
+            previous = self._prior.get('name') if self._prior else None
+            self._prior = {'name': str(status.get('name', ''))[:120],
+                           'loaded': bool(status.get('loaded', False)),
+                           'agreement': _num(status.get('agreement'), 3),
+                           'hits': int(status.get('hits', 0) or 0),
+                           'offset_m': _num(status.get('offset_m'), 2),
+                           'offset_yaw_deg': _num(status.get('offset_yaw_deg'), 1)}
+            if self._prior['name'] != previous and self._prior['name']:
+                self._event(f'mapa cargado: {self._prior["name"]}')
+
+    def update_route_plan(self, points_ne):
+        """Camino A* de la última ruta revisada (para dibujarlo)."""
+        with self._lock:
+            self._route_plan = [(_num(n, 2), _num(e, 2)) for n, e in points_ne
+                                if math.isfinite(n) and math.isfinite(e)]
+
     def update_sectors(self, ranges, angle_offset, increment, range_max):
         """Histograma polar de obstáculos (rumbo NED del sector 0, incremento, m)."""
         with self._lock:
@@ -305,6 +374,8 @@ class DashboardState:
                 'position': dict(self._position) if self._position else None,
                 'position_age': self._age(self._position_stamp, now),
                 'path': list(self._path),
+                'route_plan': list(self._route_plan),
+                'prior': dict(self._prior) if self._prior else None,
                 'trail': list(self._trail),
                 'sectors': sectors,
                 'events': list(self._events),
@@ -374,6 +445,8 @@ class _Handler(BaseHTTPRequestHandler):
                 snap['commands_enabled'] = self.server.allow_commands
                 snap['token_required'] = bool(self.server.token)
                 self._json(HTTPStatus.OK, snap)
+            elif path == '/api/maps':
+                self._json(HTTPStatus.OK, {'maps': self.server.list_maps()})
             elif path == '/api/map.png':
                 version, data = self.server.state.map_png()
                 if not data:
@@ -393,11 +466,10 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             length = int(self.headers.get('Content-Length') or 0)
-            if length > 4096:
+            if length > 4096 or length < 0:
                 self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {'ok': False, 'message': 'cuerpo demasiado grande'})
                 return
-            if length:
-                self.rfile.read(length)
+            raw = self.rfile.read(length) if length else b''
             if not path.startswith('/api/cmd/'):
                 self._json(HTTPStatus.NOT_FOUND, {'ok': False, 'message': f'no existe {path}'})
                 return
@@ -414,7 +486,15 @@ class _Handler(BaseHTTPRequestHandler):
             if name not in COMMANDS:
                 self._json(HTTPStatus.NOT_FOUND, {'ok': False, 'message': f'orden desconocida {name!r}'})
                 return
-            ok, message = self.server.run_command(name)
+            args = None
+            if name in ARG_PARSERS:
+                try:
+                    args = ARG_PARSERS[name](json.loads(raw.decode('utf-8') or 'null'))
+                except (ValueError, UnicodeDecodeError) as exc:   # BadArguments o JSON roto
+                    message = str(exc) if isinstance(exc, BadArguments) else 'cuerpo JSON inválido'
+                    self._json(HTTPStatus.BAD_REQUEST, {'ok': False, 'message': message})
+                    return
+            ok, message = self.server.run_command(name, args)
             self.server.state.log_event(f'orden {name}: {"OK" if ok else "FALLÓ"} {message}')
             self._json(HTTPStatus.OK, {'ok': bool(ok), 'message': str(message)})
         except (BrokenPipeError, ConnectionResetError):
@@ -436,9 +516,11 @@ class DashboardServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, state, command_handler=None, host='0.0.0.0', port=8080, token='',
-                 allow_commands=True, access_log=None, certfile=None, keyfile=None):
+                 allow_commands=True, access_log=None, certfile=None, keyfile=None,
+                 maps_lister=None):
         self.state = state
         self.command_handler = command_handler
+        self.maps_lister = maps_lister   # () -> [{name, fecha, ...}] (prior_map.list_maps)
         self.token = token or ''
         self.allow_commands = bool(allow_commands) and command_handler is not None
         # Desde la red, con órdenes y sin token, cualquiera en el WiFi podía
@@ -483,9 +565,19 @@ class DashboardServer(ThreadingHTTPServer):
                 self._index_cache = fh.read()
         return self._index_cache
 
-    def run_command(self, name):
+    def list_maps(self):
+        if self.maps_lister is None:
+            return []
         try:
-            result = self.command_handler(name)
+            return list(self.maps_lister())[:200]
+        except Exception:  # noqa: BLE001 - una carpeta rara no tumba el panel
+            return []
+
+    def run_command(self, name, args=None):
+        """`command_handler(nombre)`, o `(nombre, args)` si la orden lleva argumentos."""
+        try:
+            result = (self.command_handler(name) if args is None
+                      else self.command_handler(name, args))
         except Exception as exc:  # noqa: BLE001 - el handler llama a servicios ROS
             return False, f'error: {exc!r}'
         if isinstance(result, tuple) and len(result) == 2:

@@ -25,6 +25,7 @@ uint8 STATE_SCAN      = 12  # girando 360° en el lugar para ver alrededor
 uint8 MISSION_NONE      = 0
 uint8 MISSION_WAYPOINTS = 1
 uint8 MISSION_MAPPING   = 2
+uint8 MISSION_ROUTE     = 3   # ruta sobre un mapa guardado
 
 uint8 state
 string state_name

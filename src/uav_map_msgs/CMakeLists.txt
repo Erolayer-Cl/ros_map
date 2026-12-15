@@ -11,6 +11,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Wall.msg"
   "msg/WallArray.msg"
   "msg/ObstacleSectors.msg"
+  "msg/PriorMapStatus.msg"
+  "srv/LoadMap.srv"
+  "srv/SetRoute.srv"
   DEPENDENCIES std_msgs geometry_msgs
 )
 

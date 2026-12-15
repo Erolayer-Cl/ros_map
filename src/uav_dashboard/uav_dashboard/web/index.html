@@ -8,7 +8,7 @@
   :root {
     --bg: #12161c; --panel: #1b2129; --panel2: #222a34; --line: #2f3946; --text: #e4e9ef;
     --muted: #8d99a8; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #4c9aff;
-    --flat: #3d8bfd; --irregular: #ff9f1a; --obstacle: #e64ec8; --trail: #3fb950; --path: #22d3ee;
+    --flat: #3d8bfd; --irregular: #ff9f1a; --obstacle: #e64ec8; --trail: #3fb950; --path: #22d3ee; --route: #facc15;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -43,6 +43,9 @@
   button.danger { background: #5a1f1d; border-color: #8a2d2a; }
   button.small { padding: 4px 8px; font-size: 12px; }
   button.on { border-color: var(--accent); color: var(--accent); }
+  select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 8px; }
+  canvas.route { cursor: crosshair; }
   aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 12px; }
   section { margin-bottom: 14px; }
   section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
@@ -93,6 +96,7 @@
         <span><i style="background:var(--obstacle)"></i>obstáculo</span>
         <span><i style="background:var(--trail)"></i>recorrido</span>
         <span><i style="background:var(--path)"></i>camino A*</span>
+        <span><i style="background:var(--route)"></i>ruta</span>
       </div>
       <div class="chip" id="cursor">N — · E —</div>
     </div>
@@ -143,6 +147,22 @@
         <button class="danger wide" data-cmd="abort" data-confirm="¿Aterrizar YA donde está?">Aterrizar YA</button>
       </div>
       <div class="msg" id="cmdnote"></div>
+    </section>
+    <section>
+      <h2>Mapa guardado y ruta</h2>
+      <div class="cmds">
+        <select class="wide" id="maplist" title="mapas guardados"><option value="">— elegir un mapa —</option></select>
+        <button class="wide" id="mapload" title="con el dron en tierra, en la marca y mirando como en el mapeo">Cargar mapa</button>
+      </div>
+      <div class="msg" id="priorinfo">sin mapa cargado</div>
+      <div class="cmds" style="margin-top:6px">
+        <button class="wide" id="routemode" title="cada clic en el mapa agrega un punto">Marcar ruta</button>
+        <button id="routeundo">Quitar último</button>
+        <button id="routeclear">Borrar ruta</button>
+        <button id="routecheck">Revisar</button>
+        <button class="primary" id="routefly">Volar ruta</button>
+      </div>
+      <div class="msg" id="routenote">Cargar un mapa, marcar puntos en el plano y "Revisar".</div>
     </section>
     <section>
       <h2>Paredes detectadas</h2>
@@ -262,6 +282,7 @@ function draw() {
   }
   polyline(S.trail, "rgba(63,185,80,.9)", 2);
   polyline(S.path, "#22d3ee", 2, [5, 4]);
+  drawRoute();
   // paredes
   for (const wall of S.walls) {
     const col = COLORS[wall.kind] || "#fff", hl = hoverWall === wall.id;
@@ -284,14 +305,49 @@ function draw() {
   }
 }
 
+// ---------- ruta (puntos marcados en el plano, marco del mapa) ----------
+const route = { points: [], marking: false, checked: false };
+function drawRoute() {
+  // El camino A* que devolvió "Revisar" vale sólo para los puntos que se revisaron.
+  if (route.checked && S.route_plan && S.route_plan.length > 1) polyline(S.route_plan, "#facc15", 2.5);
+  else if (route.points.length) {
+    polyline((S.pose ? [[S.pose.n, S.pose.e]] : []).concat(route.points), "rgba(250,204,21,.55)", 1.5, [4, 4]);
+  }
+  route.points.forEach(([n, e], i) => {
+    const [x, y] = toScreen(n, e);
+    ctx.fillStyle = "#facc15"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#000"; ctx.font = "bold 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), x, y);
+  });
+}
+function routeChanged() { route.checked = false; renderRoute(); draw(); }
+function renderRoute() {
+  $("routemode").classList.toggle("on", route.marking);
+  $("routemode").textContent = route.marking ? "Marcando: clic en el plano (terminar)" : "Marcar ruta";
+  canvas.classList.toggle("route", route.marking);
+  if (!route.checked) $("routenote").textContent = route.points.length
+    ? `${route.points.length} punto(s). "Revisar" calcula el camino sobre el mapa.`
+    : 'Cargar un mapa, marcar puntos en el plano y "Revisar".';
+}
+
 // ---------- interacción con el mapa ----------
 let drag = null;
-canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, n: view.n, e: view.e }; canvas.classList.add("drag"); });
-window.addEventListener("mouseup", () => { drag = null; canvas.classList.remove("drag"); });
+canvas.addEventListener("mousedown", (ev) => { drag = { x: ev.clientX, y: ev.clientY, n: view.n, e: view.e, moved: false }; canvas.classList.add("drag"); });
+window.addEventListener("mouseup", (ev) => {
+  // Un clic sin arrastrar, en modo ruta, agrega un punto donde se hizo clic.
+  if (drag && !drag.moved && route.marking && ev.target === canvas) {
+    const r = canvas.getBoundingClientRect(), [n, e] = toWorld(ev.clientX - r.left, ev.clientY - r.top);
+    if (route.points.length >= 20) toast("Máximo 20 puntos por ruta", true);
+    else { route.points.push([+n.toFixed(2), +e.toFixed(2)]); routeChanged(); }
+  }
+  drag = null; canvas.classList.remove("drag");
+});
 canvas.addEventListener("mousemove", (ev) => {
   const r = canvas.getBoundingClientRect(), [n, e] = toWorld(ev.clientX - r.left, ev.clientY - r.top);
   $("cursor").textContent = `N ${n.toFixed(2)} · E ${e.toFixed(2)} m`;
-  if (drag) {
+  if (drag && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 4) drag.moved = true;
+  if (drag && drag.moved) {
     setFollow(false);
     view.n = drag.n + (ev.clientY - drag.y) / view.scale;
     view.e = drag.e - (ev.clientX - drag.x) / view.scale;
@@ -318,21 +374,66 @@ function toast(text, bad) {
   t.style.borderColor = bad ? "var(--bad)" : "var(--ok)";
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 3500);
 }
+async function sendCommand(btn, name, body) {
+  if (S && S.token_required && !token) { token = prompt("Token del panel") || ""; }
+  btn.disabled = true;
+  let j = { ok: false, message: "" };
+  try {
+    const r = await fetch("/api/cmd/" + name, { method: "POST",
+      headers: { "X-Panel": "1", "X-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}) });
+    j = await r.json();
+    toast(`${btn.textContent}: ${j.ok ? "OK" : "falló"} ${j.message || ""}`, !j.ok);
+  } catch (e) { j.message = String(e); toast(`${btn.textContent}: sin respuesta (${e})`, true); }
+  btn.disabled = false;
+  return j;
+}
 for (const btn of document.querySelectorAll("#cmds button")) {
   btn.onclick = async () => {
     const msg = btn.dataset.confirm;
     if (msg && !confirm(msg)) return;
-    if (S && S.token_required && !token) { token = prompt("Token del panel") || ""; }
-    btn.disabled = true;
-    try {
-      const r = await fetch("/api/cmd/" + btn.dataset.cmd, { method: "POST",
-        headers: { "X-Panel": "1", "X-Token": token, "Content-Type": "application/json" }, body: "{}" });
-      const j = await r.json();
-      toast(`${btn.textContent}: ${j.ok ? "OK" : "falló"} ${j.message || ""}`, !j.ok);
-    } catch (e) { toast(`${btn.textContent}: sin respuesta (${e})`, true); }
-    btn.disabled = false;
+    const j = await sendCommand(btn, btn.dataset.cmd);
+    if (btn.dataset.cmd === "map_save" && j.ok) loadMapList();
   };
 }
+
+// ---------- mapa guardado y ruta ----------
+async function loadMapList() {
+  try {
+    const j = await (await fetch("/api/maps", { cache: "no-store" })).json();
+    const sel = $("maplist"), keep = sel.value;
+    sel.innerHTML = '<option value="">— elegir un mapa —</option>' + j.maps.map(m => {
+      const label = `${m.name}${m.planas !== null && m.planas !== undefined ? ` (${m.planas} planas, ${m.irregulares} irreg.)` : ""}`;
+      return `<option value="${m.name}">${label.replace(/[<&>"]/g, "")}</option>`;
+    }).join("");
+    sel.value = keep;
+  } catch (e) { /* sin conexión */ }
+}
+$("maplist").onfocus = loadMapList;
+$("mapload").onclick = async () => {
+  const name = $("maplist").value;
+  if (!name) { toast("Elegir un mapa de la lista", true); return; }
+  if (!confirm(`¿Cargar "${name}"? El dron tiene que estar EN TIERRA, sobre la marca de despegue del mapeo y mirando igual.`)) return;
+  await sendCommand($("mapload"), "map_load", { name });
+};
+$("routemode").onclick = () => { route.marking = !route.marking; if (route.marking) setFollow(false); renderRoute(); };
+$("routeundo").onclick = () => { route.points.pop(); routeChanged(); };
+$("routeclear").onclick = () => { route.points = []; routeChanged(); };
+$("routecheck").onclick = async () => {
+  if (!route.points.length) { toast("Marcar al menos un punto", true); return; }
+  const j = await sendCommand($("routecheck"), "route_check", { points: route.points });
+  route.checked = !!j.ok;
+  $("routenote").textContent = j.message || "";
+  draw();
+};
+$("routefly").onclick = async () => {
+  if (!route.points.length) { toast("Marcar al menos un punto", true); return; }
+  if (!confirm(`¿Volar la ruta de ${route.points.length} punto(s)? Despega, gira 360° para comparar con el mapa, recorre los puntos y vuelve a aterrizar en el despegue.`)) return;
+  route.marking = false; renderRoute();
+  const j = await sendCommand($("routefly"), "route", { points: route.points });
+  $("routenote").textContent = j.message || "";
+};
+loadMapList();
 
 // ---------- estado ----------
 const STATE_ES = { IDLE: "En espera", ARMING: "Armando", TAKEOFF: "Despegando", NAVIGATE: "Navegando",
@@ -374,8 +475,16 @@ function render() {
   if (pos && S.position_age !== null && S.position_age < 10) badge($("posbadge"), pos.text, pos.level);
   else if (pos) badge($("posbadge"), "posición: sin datos de PX4", "bad");
   else badge($("posbadge"), i.position ? "posición: " + i.position : "posición —", "");
+  // mapa cargado
+  const pr = S.prior;
+  if (!pr || !pr.name) $("priorinfo").textContent = "sin mapa cargado";
+  else if (!pr.loaded) $("priorinfo").textContent = `${pr.name}: esperando la posición del dron para anclarlo`;
+  else $("priorinfo").textContent = `${pr.name}` + (pr.agreement === null ? " · anclado (sin datos para comparar)"
+    : ` · coincide ${(100 * pr.agreement).toFixed(0)} %` + (pr.offset_m === null ? ""
+      : ` · corrido ${pr.offset_m.toFixed(2)} m / ${Math.abs(pr.offset_yaw_deg).toFixed(0)}°`));
   // órdenes
-  for (const b of document.querySelectorAll("#cmds button")) b.disabled = !S.commands_enabled;
+  for (const b of document.querySelectorAll("#cmds button, #mapload, #routecheck, #routefly"))
+    b.disabled = !S.commands_enabled;
   $("cmdnote").textContent = S.commands_enabled ? "" : "Panel en sólo lectura (allow_commands: false).";
   // paredes
   const rows = S.walls.slice().sort((a, b) => (b.length || 0) - (a.length || 0)).map(w =>

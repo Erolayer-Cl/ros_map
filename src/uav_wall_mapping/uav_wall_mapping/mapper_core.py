@@ -15,7 +15,9 @@ import numpy as np
 from uav_wall_mapping.cloud import (_NEIGHBORS, _voxel_keys, isolated_mask, outside_box,
                                     voxel_downsample)
 from uav_wall_mapping.geometry import body_to_world, yaw_from_quat
-from uav_wall_mapping.occupancy import OccupancyGrid2D, VoxelMap3D
+from uav_wall_mapping.occupancy import OccupancyGrid2D, VoxelMap3D, logit
+from uav_wall_mapping.prior_map import (Anchor, PriorMapError, PriorReference, resample,
+                                        seed_logodds)
 from uav_wall_mapping.sectors import INF, compute_sectors, free_ray_ends, merge_sectors
 from uav_wall_mapping.walls import WallExtractor, WallTracker, annotate_3d
 
@@ -112,6 +114,14 @@ class MapperConfig:
     #                                   una celda no la vacía (objetos bajos; 0 = desactivado)
     traversed_radius: float = 0.8     # m alrededor del camino recorrido que se dan por
     #                                   conocidos si nadie los vio (0 = no)
+    # --- mapa previo (prior_map.py) ---
+    prior_occupied_logodds: float = 1.5   # pared del previo: ~8 barridas de rayos la vacían
+    # Libre del previo: DÉBIL (~45 %), para que un objeto nuevo aparezca con
+    # un impacto, como en un mapa vacío. Con -1.0 hacían falta 2 y una caja
+    # de 1.2 m puesta cerca del despegue (el lidar la ve sólo al subir) quedaba
+    # a 0.2 m del dron (caso 18). Para el A* y la validación de la ruta alcanza
+    # con "conocido y no ocupado".
+    prior_free_logodds: float = -0.2
 
     def problems(self):
         """Lista de errores de configuración (vacía = bien). `WallMapper` no
@@ -144,6 +154,12 @@ class MapperConfig:
         if not (isinstance(self.pass_over_margin, (int, float))
                 and math.isfinite(self.pass_over_margin) and self.pass_over_margin >= 0):
             out.append(f'pass_over_margin = {self.pass_over_margin}: tiene que ser >= 0')
+        if not logit(0.65) < self.prior_occupied_logodds <= 3.5:
+            out.append(f'prior_occupied_logodds = {self.prior_occupied_logodds}: entre '
+                       f'{logit(0.65):.2f} (umbral de ocupado) y 3.5 (máximo de la grilla)')
+        if not -2.0 <= self.prior_free_logodds < 0.0:
+            out.append(f'prior_free_logodds = {self.prior_free_logodds}: entre -2.0 (mínimo de '
+                       'la grilla) y 0 (sin evidencia)')
         if self.no_hit_free_range < 0 or self.traversed_radius < 0:
             out.append('no_hit_free_range y traversed_radius no pueden ser negativos')
         if self.self_filter_box is not None:
@@ -196,6 +212,8 @@ class MapState:
     points_integrated: int
     cfg: object
     walls: list = field(default_factory=list)
+    home_ne: tuple = None         # despegue (n, e): ancla del mapa al volver a cargarlo
+    grid_top: np.ndarray = None   # altura de lo visto en cada celda (para el `_grid.npz`)
 
     def snapshot(self, stamp=0.0):
         return self.grid_snapshot
@@ -224,6 +242,10 @@ class WallMapper:
         self.extractor = WallExtractor(**wall_kwargs)
         self.tracker = WallTracker()
         self.home_down = None
+        self.home_ne = None            # (n, e) del despegue: ancla del mapa guardado
+        self._prior = None             # PriorMap cargado (None = sin mapa previo)
+        self._prior_offset = (0.0, 0.0, 0.0)
+        self._prior_ref = None         # PriorReference: None mientras no se ancló
         self.walls = []
         self.trajectory = []
         self.clouds_integrated = 0
@@ -256,6 +278,11 @@ class WallMapper:
         self.home_down = float(down)
 
     def reset(self):
+        """Mapa vacío. También olvida el mapa previo y el ancla: un mapeo nuevo
+        arranca de cero y su despegue es el próximo punto de la trayectoria."""
+        self.home_ne = None
+        self._prior = None
+        self._prior_ref = None
         self.grid.clear()
         self.voxels.clear()
         self.tracker.reset()
@@ -276,6 +303,9 @@ class WallMapper:
         if self.home_down is None:
             self.set_home(position_ned[2])
         p = (float(position_ned[0]), float(position_ned[1]), float(position_ned[2]))
+        if self.home_ne is None:
+            self.home_ne = (p[0], p[1])
+            self.ensure_prior_anchored()
         if (not self.trajectory
                 or math.dist(p, self.trajectory[-1]) >= self.cfg.trajectory_step):
             self.trajectory.append(p)
@@ -426,6 +456,8 @@ class WallMapper:
                              fov_center=sensor_heading, fov=fov,
                              max_range=c.max_range, neighbor_bins=c.free_ray_neighbors,
                              split=True, hit_heights=hits_h)
+        if self._prior_ref is not None:
+            self._prior_ref.add(float(stamp), hits_ne, origin[:2])
         self.grid.update(origin[:2], hits_ne, ends[0], stamp=float(stamp), weak_ends_ne=ends[1],
                          hit_heights=hits_h, sensor_height=self.home_down - origin[2],
                          end_heights=ends[2])
@@ -579,7 +611,8 @@ class WallMapper:
                         home_down=self.home_down or 0.0, trajectory=list(self.trajectory),
                         clouds_integrated=self.clouds_integrated,
                         points_integrated=self.points_integrated, cfg=self.cfg,
-                        walls=list(self.walls))
+                        walls=list(self.walls), home_ne=self.home_ne,
+                        grid_top=self.grid.top.copy())
 
     def extract_walls(self, state=None):
         """Paredes del mapa. Con `state` (de `capture_state()`) trabaja sobre la
@@ -599,6 +632,98 @@ class WallMapper:
 
     def snapshot(self, stamp=0.0):
         return self.grid.snapshot(stamp)
+
+    # ------------------------------------------------------------------
+    # Mapa previo (prior_map.py)
+    # ------------------------------------------------------------------
+    def load_prior(self, prior, position_ned=None, offset=(0.0, 0.0, 0.0)):
+        """Carga un mapa guardado y lo ancla a donde está el dron AHORA.
+
+        Hay que llamarlo con el dron en tierra sobre la marca de despegue del
+        vuelo de mapeo (y mirando igual). `offset` = (n, e, rumbo en rad): el
+        despegue de hoy está corrido eso respecto del de entonces. Borra el
+        mapa en vivo (en tierra no hay casi nada) para no mezclar dos previos.
+        Sin pose todavía, el ancla queda pendiente hasta la primera posición
+        (`ensure_prior_anchored`). Devuelve un texto para el log; lanza
+        PriorMapError si no corresponde.
+        """
+        here = None
+        if position_ned is not None:
+            self._check_on_ground(position_ned, 'cargar el mapa en tierra, sobre la marca de '
+                                                'despegue del vuelo de mapeo')
+            here = (float(position_ned[0]), float(position_ned[1]))
+        if len(offset) != 3 or not all(math.isfinite(float(v)) for v in offset):
+            raise PriorMapError(f'desplazamiento del ancla inválido: {offset}')
+        self.reset()
+        self._prior = prior
+        self._prior_offset = tuple(float(v) for v in offset)
+        if here is not None:
+            self.home_ne = here
+            return self._apply_prior()
+        return f'mapa {prior.name} cargado: se ancla con la primera posición del dron'
+
+    def unload_prior(self, position_ned=None):
+        """Descarta el mapa previo (y el mapa en vivo). Sólo en tierra: en el
+        aire dejaría a la evasión sin las paredes que todavía no volvió a ver."""
+        if position_ned is not None:
+            self._check_on_ground(position_ned, 'descargar el mapa con el dron en tierra')
+        name = self._prior.name if self._prior is not None else None
+        self.reset()
+        return f'mapa {name} descargado' if name else 'no había mapa previo: mapa vacío'
+
+    def _check_on_ground(self, position_ned, advice):
+        """PriorMapError si la posición no sirve o el dron está volando."""
+        if not _finite(position_ned, 3):
+            raise PriorMapError('posición no válida: no se puede anclar el mapa')
+        if (self.home_down is not None
+                and self.home_down - float(position_ned[2]) > AIRBORNE_HEIGHT):
+            raise PriorMapError(f'el dron está en el aire: {advice}')
+
+    def _apply_prior(self):
+        """Siembra la grilla con el previo, anclado en `home_ne`."""
+        prior = self._prior
+        dn, de, yaw = self._prior_offset
+        anchor = Anchor(old_home=prior.home_ne, new_home=self.home_ne,
+                        offset_n=dn, offset_e=de, yaw=yaw)
+        moved = resample(prior, anchor, self.grid.resolution)
+        logodds, known = seed_logodds(moved.values, self.cfg.prior_occupied_logodds,
+                                      self.cfg.prior_free_logodds)
+        views = None
+        if prior.occupied_views is not None and len(prior.occupied_views):
+            v = prior.occupied_views
+            views = np.hstack((anchor.to_new(v[:, :2]), anchor.rotate(v[:, 2:4])))
+        seeded = self.grid.seed(moved.origin_n, moved.origin_e, logodds, known,
+                                top=moved.top, views=views)
+        self._prior_ref = PriorReference(moved)
+        return (f'mapa {prior.name} anclado en ({self.home_ne[0]:.1f}, {self.home_ne[1]:.1f}): '
+                f'{seeded} celdas')
+
+    def ensure_prior_anchored(self):
+        """Ancla un previo pendiente en cuanto se conoce el despegue. Devuelve
+        el texto para el log, o None si no había nada que hacer."""
+        if self._prior is None or self._prior_ref is not None or self.home_ne is None:
+            return None
+        return self._apply_prior()
+
+    def prior_status(self, with_offset=False):
+        """Lo que la misión necesita saber del mapa previo (`PriorMapStatus`).
+
+        `with_offset`: además busca cuánto está corrido el mapa respecto de lo
+        que se ve (`PriorReference.estimate_offset`, unos ms en la Jetson: el
+        nodo lo hace a 1 Hz, no en cada nube). NaN = no se sabe todavía.
+        """
+        anchored = self._prior_ref is not None
+        agreement, hits = self._prior_ref.agreement() if anchored else (math.nan, 0)
+        anchor = self.home_ne if anchored else (math.nan, math.nan)
+        offset_m = offset_yaw_deg = math.nan
+        if with_offset and anchored:
+            estimate = self._prior_ref.estimate_offset(self.home_ne)
+            if estimate is not None:
+                offset_m, offset_yaw_deg = estimate.distance, math.degrees(estimate.yaw)
+        return {'name': self._prior.name if self._prior is not None else '',
+                'loaded': anchored, 'agreement': float(agreement), 'hits': int(hits),
+                'anchor_n': float(anchor[0]), 'anchor_e': float(anchor[1]),
+                'offset_m': float(offset_m), 'offset_yaw_deg': float(offset_yaw_deg)}
 
     def known_fraction(self, area):
         """Fracción conocida (libre u ocupada) de un rectángulo [n0, e0, n1, e1]."""
