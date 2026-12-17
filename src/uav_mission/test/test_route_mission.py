@@ -143,6 +143,18 @@ class RouteMissionTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('donde se cargó el mapa', msg)
 
+    def test_mapa_confirmado_en_vuelo_no_pide_recargarlo(self):
+        """Tras una ruta el dron aterriza a 0.5 m de donde se cargó el mapa:
+        si ese mapa ya se confirmó en vuelo, la ruta siguiente arranca igual."""
+        core, _ = self.ready(prior=dict(ALIGNED, loaded_n=2.0, loaded_e=0.0))
+        core._confirmed_prior = core._prior_key()
+        ok, msg = core.request_route([(-3.0, -3.0)], 0.1, planner())
+        self.assertTrue(ok, msg)
+        # Otra carga (otra ancla): vuelve a pedir el dron en la marca.
+        core.update_prior(dict(ALIGNED, anchor_n=0.3, loaded_n=2.0, loaded_e=0.0))
+        ok, msg = core.request_route([(-3.0, -3.0)], 0.2, planner())
+        self.assertFalse(ok)
+
     def test_puntos_basura_o_demasiados(self):
         core, _ = self.ready()
         for points in ([('a', 1)], [(1.0,)], [(math.inf, 0.0)], [(0.0, 0.0)] * 21, None):

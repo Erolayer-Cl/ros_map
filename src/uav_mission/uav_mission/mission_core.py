@@ -386,6 +386,7 @@ class MissionCore:
         self._fov_scale = 1.0
         self.snapshot = None
         self.prior = dict(NO_PRIOR)   # estado del mapa previo (mapper_core.prior_status)
+        self._confirmed_prior = None  # (nombre, ancla) del mapa ya confirmado en vuelo
         self._route_checked = False
         self._route_check_since = None
         self.route_check = None       # último RouteCheck (el camino se dibuja en el panel)
@@ -766,6 +767,11 @@ class MissionCore:
         prior = self.prior
         if not prior['loaded']:
             return False, 'no hay un mapa cargado: elegir uno en "Cargar mapa" (con el dron en tierra)'
+        if self._confirmed_prior == self._prior_key():
+            # Ya voló con este mapa y coincidió: el marco del EKF es el mismo y
+            # aterrizar a 0.5 m de la marca no lo corre. Igual se vuelve a
+            # comprobar en el giro de cada vuelo.
+            return True, ''
         # Se mide desde donde estaba el dron al cargarlo: con un mapa de esta
         # misma sesión el ancla es el despegue del mapeo, no ese punto.
         # (Un mapper viejo no manda loaded_*: entonces vale el ancla.)
@@ -777,6 +783,13 @@ class MissionCore:
             return False, (f'el dron está a {moved:.1f} m de donde se cargó el mapa: ponerlo en la '
                            'marca de despegue y volver a cargarlo')
         return True, ''
+
+    def _prior_key(self):
+        """Identifica UNA carga del mapa: otra carga cambia el ancla o el nombre."""
+        prior = self.prior
+        if not prior['loaded']:
+            return None
+        return (prior['name'], round(prior['anchor_n'], 3), round(prior['anchor_e'], 3))
 
     def _clean_route(self, points):
         """Lista de (n, e, altura) válida, o (None, motivo)."""
@@ -1300,6 +1313,7 @@ class MissionCore:
         problem = self._route_anchor_problem()
         if problem is None:
             self._route_checked = True
+            self._confirmed_prior = self._prior_key()
             self.log('info', f'mapa confirmado: concordancia {self.prior["agreement"]:.0%}, '
                              f'corrimiento {self.prior["offset_m"]:.2f} m / '
                              f'{self.prior["offset_yaw_deg"]:.1f}°')

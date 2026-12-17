@@ -538,3 +538,8 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   `PriorMapStatus.msg`, `mission_core._prior_ready`, `sala.mission_params`,
   `scenario.mission_overrides`, `launch/_common.with_sala`. Pruebas en
   `test_prior_map.py`, `test_route_mission.py` y `test_sala.py`.
+- **Después (mismo día):** tras volar una ruta, el dron aterriza a ~0.5 m de
+  donde se cargó el mapa y la ruta siguiente pedía "volver a cargarlo". Un
+  mapa ya confirmado en vuelo (misma carga: nombre + ancla) no lo pide más.
+  El giro con chequeo de concordancia se sigue haciendo en cada vuelo
+  (`mission_core._confirmed_prior`).
