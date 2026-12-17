@@ -150,6 +150,7 @@
     </section>
     <section>
       <h2>Mapa guardado y ruta</h2>
+      <div class="msg" id="lastmap">último mapa escaneado: —</div>
       <div class="cmds">
         <select class="wide" id="maplist" title="mapas guardados"><option value="">— elegir un mapa —</option></select>
         <button class="wide" id="mapload" title="con el dron en tierra, en la marca y mirando como en el mapeo">Cargar mapa</button>
@@ -398,17 +399,39 @@ for (const btn of document.querySelectorAll("#cmds button")) {
 }
 
 // ---------- mapa guardado y ruta ----------
+// /api/maps viene del más nuevo al más viejo: el primero es el último escaneado.
+const LATEST_TAG = " — último mapa escaneado";
 async function loadMapList() {
   try {
     const j = await (await fetch("/api/maps", { cache: "no-store" })).json();
     const sel = $("maplist"), keep = sel.value;
-    sel.innerHTML = '<option value="">— elegir un mapa —</option>' + j.maps.map(m => {
-      const label = `${m.name}${m.planas !== null && m.planas !== undefined ? ` (${m.planas} planas, ${m.irregulares} irreg.)` : ""}`;
+    sel.innerHTML = '<option value="">— elegir un mapa —</option>' + j.maps.map((m, i) => {
+      const label = `${m.name}${m.planas !== null && m.planas !== undefined ? ` (${m.planas} planas, ${m.irregulares} irreg.)` : ""}${i === 0 ? LATEST_TAG : ""}`;
       return `<option value="${m.name}">${label.replace(/[<&>"]/g, "")}</option>`;
     }).join("");
-    sel.value = keep;
+    // Lo elegido a mano se respeta; si no, queda el último (también recién guardado).
+    const names = j.maps.map(m => m.name);
+    sel.value = mapPicked && names.includes(keep) ? keep : (names[0] || "");
+    showLastMap(j.maps[0]);
   } catch (e) { /* sin conexión */ }
 }
+// "20261217_150456" -> "17/12/2026 15:04" (como lo guarda mapper_node).
+function readableDate(stamp) {
+  const m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(stamp || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : (stamp || "");
+}
+function showLastMap(m) {
+  if (!m) { $("lastmap").textContent = "último mapa escaneado: todavía ninguno"; return; }
+  const walls = m.planas !== null && m.planas !== undefined
+    ? ` · ${m.planas} planas, ${m.irregulares} irreg., ${m.obstaculos} obst.` : "";
+  const when = readableDate(m.fecha);
+  $("lastmap").textContent = `último mapa escaneado: ${m.name}${when ? ` (${when})` : ""}${walls}`;
+}
+let mapPicked = false;
+$("maplist").onchange = () => { mapPicked = $("maplist").value !== ""; };
+// Al terminar un mapeo el mapa se guarda solo (sin "Guardar mapa"): se mira cada tanto.
+const MAP_LIST_REFRESH_MS = 10000;
+setInterval(() => { if (document.activeElement !== $("maplist")) loadMapList(); }, MAP_LIST_REFRESH_MS);
 $("maplist").onfocus = loadMapList;
 $("mapload").onclick = async () => {
   const name = $("maplist").value;

@@ -4,11 +4,14 @@
 # cualquier carpeta (si no: ./rmap desde la raíz del repo).
 #
 # SIMULAR
-#   rmap sim                   Gazebo + PX4 SITL; el dron despega y mapea solo según sala.yaml
+#   rmap sim [escenario]       Gazebo + PX4 SITL; el dron despega y mapea solo según sala.yaml
 #   rmap map [escenario]       lo mismo, pero SIEMPRE despega y mapea; guarda en ~/ros_map_mapas/
-#   rmap route <mapa> [esc.]   simulación con un mapa cargado: puntos en el panel y "Volar ruta"
+#   rmap route [mapa] [esc.]   simulación con un mapa cargado: puntos en el panel y "Volar ruta"
+#                              (sin mapa: el último escaneado)
 #   rmap fake                  simulación liviana sin Gazebo (PX4 y sensor falsos, sólo ROS 2)
-#   rmap scenarios             lista las casas/salas que se pueden simular
+#   rmap scenarios             lista las casas/salas que se pueden simular (▶ = la elegida)
+#   rmap scenario <esc.>       elige la casa y la deja guardada en sala.yaml (vale el número: 16)
+#                              ([escenario] en sim/map/route: sólo para esa corrida)
 #   rmap stop                  corta todo (la misión aterriza primero)
 #
 # MAPAS
@@ -43,14 +46,14 @@ set -eo pipefail
 DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 MAPAS_DIR="${MAPAS_DIR:-$HOME/ros_map_mapas}"
 # Subcomandos (los usa el autocompletado de `rmap install`).
-COMANDOS="sim map route fake scenarios stop maps view open drone hitl replay check build test cert install help"
+COMANDOS="sim map route fake scenarios scenario stop maps view open drone hitl replay check build test cert install help"
 # Nombres viejos en español (y sitl/gazebo): siguen andando pero no salen en la
 # ayuda ni en el autocompletado. Los mensajes del panel y de hitl.py ya usan los nuevos.
 declare -A ALIAS=(
   [sitl]=sim [gazebo]=sim [mapear]=map [ruta]=route [falso]=fake [escenarios]=scenarios
   [parar]=stop [mapas]=maps [ver]=view [carpeta]=open [dron]=drone [repetir]=replay
   [revisar]=check [compilar]=build [probar]=test [certificado]=cert [instalar]=install
-  [ayuda]=help
+  [ayuda]=help [escenario]=scenario
 )
 # Lo mismo para el tipo de prueba de `rmap test`.
 declare -A TEST_ALIAS=([rapido]=quick [robustez]=robust [todo]=all)
@@ -86,6 +89,30 @@ aviso_panel() {
   local ip
   ip=$(hostname -I 2>/dev/null | awk '{print $1}')
   echo "🖥️  Panel: $proto://localhost:$(valor panel.puerto)/  (desde otra PC: $proto://${ip:-<ip>}:$(valor panel.puerto)/)"
+}
+
+# Nombre completo de un escenario a partir del nombre o de su número
+# ("16" o "6" -> 06_habitacion): escribir el nombre entero es largo.
+escenario_de() {
+  local pedido=$1 dir="$DIR/src/uav_sim/scenarios" encontrados
+  if [ -f "$dir/$pedido.yaml" ]; then echo "$pedido"; return 0; fi
+  if [[ "$pedido" =~ ^[0-9]+$ ]]; then
+    encontrados=$(ls "$dir"/"$(printf '%02d' "$((10#$pedido))")"_*.yaml 2>/dev/null || true)
+    if [ "$(echo "$encontrados" | grep -c .)" = "1" ]; then basename "$encontrados" .yaml; return 0; fi
+  fi
+  echo "❌ No existe el escenario '$pedido'. Los que hay: rmap scenarios" >&2
+  return 1
+}
+
+# Nombre del último mapa escaneado (el mismo orden que `rmap maps` y el panel:
+# list_maps, del más nuevo al más viejo). Falla si no hay ninguno.
+ultimo_mapa() {
+  python3 - "$MAPAS_DIR" <<'PY'
+import sys
+from uav_wall_mapping.prior_map import list_maps
+maps = list_maps(sys.argv[1])
+sys.exit(1) if not maps else print(maps[0]['name'])
+PY
 }
 
 # La ayuda es la cabecera de este archivo (hasta la primera línea sin '#').
@@ -211,9 +238,12 @@ case "$1" in
     ;;
 
   scenarios)
-    echo "Escenarios (rmap map <nombre>):"
+    actual=$(valor simulacion.escenario 2>/dev/null || true)
+    echo "Escenarios (▶ = el elegido; elegir: rmap scenario <nombre o número>):"
     for f in "$DIR"/src/uav_sim/scenarios/*.yaml; do
-      echo "  $(basename "$f" .yaml)  —  $(sed -n 's/^descripcion: *//p;s/^descripción: *//p' "$f" | head -1 | cut -c1-70)"
+      n=$(basename "$f" .yaml)
+      marca=" "; [ "$n" = "$actual" ] && marca="▶"
+      echo "$marca $n  —  $(sed -n 's/^descripcion: *//p;s/^descripción: *//p' "$f" | head -1 | cut -c1-70)"
     done
     ;;
 
@@ -222,24 +252,55 @@ case "$1" in
 import sys
 from uav_wall_mapping.prior_map import list_maps
 maps = list_maps(sys.argv[1])
-print(f'Mapas en {sys.argv[1]}: {len(maps)}')
-for m in maps:
-    print(f"  {m['name']}  {m.get('fecha', '')}  planas={m.get('planas', '?')} "
+print(f'Mapas en {sys.argv[1]}: {len(maps)}  (▶ = último escaneado; rmap route sin nombre usa ése)')
+for i, m in enumerate(maps):
+    print(f"{'▶' if i == 0 else ' '} {m['name']}  {m.get('fecha', '')}  planas={m.get('planas', '?')} "
           f"irregulares={m.get('irregulares', '?')} obstaculos={m.get('obstaculos', '?')}")
 PY
     ;;
 
+  scenario)
+    if [ -z "${2:-}" ]; then
+      echo "Escenario elegido: $(valor simulacion.escenario)   (cambiarlo: rmap scenario <nombre o número>)"
+      exit 0
+    fi
+    nombre=$(escenario_de "$2") || exit 1
+    # Sólo el valor: el comentario de la línea queda.
+    sed -i "s|^\(  escenario: *\)[^ #]*|\1$nombre|" "$SALA"
+    [ "$(valor simulacion.escenario)" = "$nombre" ] \
+      || { echo "❌ No pude cambiar 'escenario:' en $SALA"; exit 1; }
+    echo "✅ Escenario: $nombre (guardado en $SALA). Ahora: rmap sim"
+    ;;
+
   sim|map|route)
-    # Escenario elegido en la línea de comandos: rmap map <esc> | rmap route <mapa> <esc>
+    # Escenario elegido en la línea de comandos (sólo para esta corrida):
+    # rmap sim <esc> | rmap map <esc> | rmap route <mapa> <esc>
     ELEGIDO=""
-    [ "$1" = "map" ] && ELEGIDO="${2:-}"
+    [ "$1" = "sim" ] || [ "$1" = "map" ] && ELEGIDO="${2:-}"
     [ "$1" = "route" ] && ELEGIDO="${3:-}"
-    if [ -n "$ELEGIDO" ] && [ ! -f "$DIR/src/uav_sim/scenarios/$ELEGIDO.yaml" ]; then
-      echo "❌ No existe el escenario '$ELEGIDO'. Los que hay: rmap scenarios"; exit 1
+    if [ -n "$ELEGIDO" ]; then
+      ELEGIDO=$(escenario_de "$ELEGIDO") || exit 1
+    fi
+    if [ "$1" = "sim" ] && [ -n "$ELEGIDO" ]; then
+      COPIA=$(mktemp /tmp/sala_XXXXXX.yaml)
+      sed "s|^\(  escenario: *\)[^ #]*|\1$ELEGIDO|" "$SALA" > "$COPIA"
+      SALA="$COPIA"
     fi
     if [ "$1" = "route" ]; then
       NOMBRE="${2:-}"
-      [ -n "$NOMBRE" ] || { echo "❌ Uso: rmap route <mapa>   (los nombres: rmap maps)"; exit 1; }
+      if [ -z "$NOMBRE" ] || [ "$NOMBRE" = "last" ] || [ "$NOMBRE" = "ultimo" ]; then
+        NOMBRE=$(ultimo_mapa) || { echo "❌ No hay mapas guardados en $MAPAS_DIR (primero: rmap map)"; exit 1; }
+        echo "🗺️  Último mapa escaneado: $NOMBRE"
+      fi
+      # Sin escenario pedido: el del nombre del mapa (<escenario>_<fecha>_<hora>),
+      # para no volar el plano de una casa dentro de otra.
+      if [ -z "$ELEGIDO" ]; then
+        base="${NOMBRE%_grid.npz}"; base="${base%_*_*}"
+        if [ -f "$DIR/src/uav_sim/scenarios/$base.yaml" ]; then
+          ELEGIDO="$base"
+          echo "🏠 Escenario del mapa: $base"
+        fi
+      fi
       [ -f "$MAPAS_DIR/${NOMBRE%_grid.npz}_grid.npz" ] \
         || { echo "❌ No existe el mapa '$NOMBRE'. Los que hay: rmap maps"; exit 1; }
     fi
@@ -254,7 +315,7 @@ PY
         sed -e 's|^  arranque_automatico: .*|  arranque_automatico: true|' \
             -e "s|^  mapa_previo: .*|  mapa_previo: ''|" "$SALA" > "$COPIA"
       fi
-      [ -n "$ELEGIDO" ] && sed -i "s|^  escenario: .*|  escenario: $ELEGIDO|" "$COPIA"
+      [ -n "$ELEGIDO" ] && sed -i "s|^\(  escenario: *\)[^ #]*|\1$ELEGIDO|" "$COPIA"
       SALA="$COPIA"
     fi
     revisar >/dev/null
