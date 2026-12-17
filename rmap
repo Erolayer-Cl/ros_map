@@ -484,7 +484,11 @@ PY
   build)
     # shellcheck disable=SC1090
     [ -f "$ROS_SETUP" ] && source "$ROS_SETUP"
-    cd "$DIR" && colcon build --symlink-install
+    # Sin ~/.local: un setuptools >= 80 instalado con `pip --user` tapa al de
+    # Ubuntu y colcon COPIA los paquetes Python en vez de enlazarlos. Entonces
+    # install/ queda viejo tras cada cambio (pasó: "clave desconocida
+    # sala.cerrado" en rmap sim con rmap check OK).
+    cd "$DIR" && PYTHONNOUSERSITE=1 colcon build --symlink-install
     ;;
 
   test)

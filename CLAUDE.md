@@ -96,6 +96,9 @@ Con ROS: `colcon build --symlink-install`, `scripts/launch_fake_sim.sh <escenari
 Gazebo + PX4 SITL + panel: `scripts/launch_sim_gazebo.sh` (docs/gazebo.md); panel sin
 ROS: `python3 -m uav_sim.closed_loop --escenario 15_casa_cerrada --panel 8080`.
 Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
+Compilar con `rmap build` (o `PYTHONNOUSERSITE=1 colcon build --symlink-install`):
+en esta máquina hay un setuptools 81 en ~/.local que hace que colcon COPIE los
+paquetes Python, y `install/` queda viejo (rmap sim usa install/, rmap check src/).
 
 ## Arquitectura (ver docs/arquitectura.md)
 
