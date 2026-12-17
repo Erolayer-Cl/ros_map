@@ -1,0 +1,85 @@
+# Ficha del dron del laboratorio (el que armamos): de acá sale su modelo de
+# Gazebo, su airframe de PX4 SITL y el montaje de sensores del mapper.
+#
+#   python3 extras/dron_lab/drone_model.py           # regenera todo (después de cambiar esto)
+#   python3 extras/dron_lab/drone_model.py --check   # ¿están al día? (lo prueba test_drone_model.py)
+#
+# Ejes del cuerpo: x adelante, y izquierda, z arriba (FLU, como Gazebo), en
+# metros, con el origen en el centro de los brazos (el plano donde se cruzan).
+#
+# Datos del usuario (2026-12-16): masa total 6 kg, empuje máximo 4 kg por motor.
+# Lo marcado MEDIR salió de las fotos (estimado): medirlo en el dron y
+# regenerar. Lo que más importa para que vuele parecido: radio_motor, alto de
+# las patas y dónde va la batería (cambian la inercia y el centro de masa).
+
+nombre: dron_lab
+airframe: 4050                 # número libre en PX4 (4001-4021 son de PX4)
+masa_total: 6.0                # kg, con batería
+
+motores:
+  radio: 0.45                  # m, del centro al eje del motor (MEDIR; diagonal motor-motor / 2)
+  altura: 0.07                 # m, hélice sobre el plano de los brazos (MEDIR)
+  empuje_max_kg: 4.0           # por motor
+  vel_max: 700.0               # rad/s a fondo (≈ 6700 rpm, hélice de 17" en 6S) (MEDIR con tacómetro)
+  vel_min: 100.0               # rad/s en ralentí armado
+  masa: 0.25                   # kg cada uno, con su soporte impreso (MEDIR)
+  # Hélices grandes: más inercia que las de 10" del x500, el motor tarda más
+  # en cambiar de velocidad. Estimado (no hay banco de empuje).
+  tau_subida: 0.04             # s
+  tau_bajada: 0.06             # s
+  momento: 0.02                # m: torque de giro / empuje (hélices de 17": ~0.02)
+  arrastre: 2.0e-4             # arrastre lateral del rotor (N·s/m por rad/s)
+
+helices:
+  diametro: 0.43               # m, 17" (MEDIR)
+  masa: 0.03                   # kg cada una
+
+brazos:
+  lado: 0.04                   # m, tubo cuadrado de aluminio
+  masa: 0.15                   # kg cada uno (MEDIR)
+  color: [0.42, 0.40, 0.24]    # verde oliva / bronce, como el tubo
+
+cuerpo:                        # placas apiladas + Pixhawk + ESC + PDB
+  tamano: [0.22, 0.22, 0.10]   # m (octógono, como caja) (MEDIR)
+  centro: [0.0, 0.0, 0.02]
+  # masa: lo que falta para llegar a masa_total
+
+componentes:                   # cajas con masa (centro en el marco del cuerpo)
+  bateria:
+    masa: 1.3                  # kg, 6S ~10 Ah (MEDIR / pesar)
+    tamano: [0.20, 0.09, 0.06]
+    centro: [0.0, 0.0, -0.06]  # debajo de las placas (MEDIR)
+    color: [0.15, 0.15, 0.6]
+  jetson:                      # Seeed reComputer (Orin NX) sobre la placa de arriba
+    masa: 0.6
+    tamano: [0.13, 0.12, 0.06]
+    centro: [-0.02, 0.0, 0.10]
+    color: [0.3, 0.3, 0.3]
+  gps:                         # disco en un mástil (la brújula va adentro)
+    masa: 0.06
+    tamano: [0.08, 0.08, 0.02]
+    centro: [-0.08, 0.0, 0.25]
+    color: [0.05, 0.05, 0.05]
+  mastil_gps:
+    masa: 0.02
+    tamano: [0.01, 0.01, 0.12]
+    centro: [-0.08, 0.0, 0.18]
+    color: [0.6, 0.6, 0.6]
+
+tren:                          # patas de tubo cuadrado + dos patines de tubo redondo
+  patas_xy: [0.15, 0.15]       # m, |x| e |y| de cada pata (salen de los brazos) (MEDIR)
+  alto: 0.40                   # m, del plano de los brazos al centro del patín (MEDIR)
+  lado_pata: 0.025
+  patin_largo: 0.50            # m, a lo largo de x (MEDIR)
+  patin_radio: 0.0125          # tubo de ~2.5 cm
+  masa: 0.5                    # kg todo el tren
+  color: [0.42, 0.40, 0.24]
+
+sensores:                      # posición en el marco del cuerpo (FLU)
+  estereo:                     # Waveshare IMX219-83, colgando al frente bajo el cuerpo
+    centro: [0.16, 0.0, -0.06] # punto medio entre las dos cámaras (MEDIR)
+    base: 0.06
+  tfluna:                      # TF-Luna mirando al frente, junto a la estéreo
+    centro: [0.17, 0.0, -0.10] # (MEDIR cuando esté montado)
+  telemetro_abajo:             # el del sensor de flujo (H-Flow / ARK Flow)
+    centro: [0.0, 0.0, -0.10]

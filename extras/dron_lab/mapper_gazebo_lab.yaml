@@ -1,0 +1,10 @@
+# GENERADO por extras/dron_lab/drone_model.py desde dron_lab.yaml:
+# no editar a mano. Se suma DESPUÉS de mapper_gazebo_stereo.yaml (y de
+# mapper_gazebo_tfluna.yaml): sólo cambia dónde van los sensores en este dron.
+# FRD respecto del base_link (= FLU con y y z cambiados de signo).
+/**:
+  ros__parameters:
+    cloud:
+      mount_xyz: [0.16, -0.03, 0.06]
+    scan:
+      mount_xyz: [0.17, 0.0, 0.1]

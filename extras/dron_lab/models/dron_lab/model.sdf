@@ -1,0 +1,392 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- GENERADO por extras/dron_lab/drone_model.py desde dron_lab.yaml: no editar a mano. -->
+<sdf version="1.9">
+  <model name="dron_lab">
+    <link name="base_link">
+      <pose>0 0 0.4175 0 0 0</pose>
+      <inertial>
+        <pose>-0.00314853 0 -0.0135387 0 0 0</pose>
+        <mass>5.844</mass>
+        <inertia>
+          <ixx>0.219727</ixx><iyy>0.22349</iyy><izz>0.287676</izz>
+          <ixy>0</ixy><ixz>0.00293711</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="brazo_0_visual"><pose>0.159099 -0.159099 0 0 0 -0.785398</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <collision name="brazo_0_collision"><pose>0.159099 -0.159099 0 0 0 -0.785398</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry>
+      </collision>
+      <visual name="motor_0_visual"><pose>0.318198 -0.318198 0.045 0 0 0</pose>
+        <geometry><cylinder><radius>0.04</radius><length>0.05</length></cylinder></geometry><material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <visual name="brazo_1_visual"><pose>-0.159099 0.159099 0 0 0 2.35619</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <collision name="brazo_1_collision"><pose>-0.159099 0.159099 0 0 0 2.35619</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry>
+      </collision>
+      <visual name="motor_1_visual"><pose>-0.318198 0.318198 0.045 0 0 0</pose>
+        <geometry><cylinder><radius>0.04</radius><length>0.05</length></cylinder></geometry><material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <visual name="brazo_2_visual"><pose>0.159099 0.159099 0 0 0 0.785398</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <collision name="brazo_2_collision"><pose>0.159099 0.159099 0 0 0 0.785398</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry>
+      </collision>
+      <visual name="motor_2_visual"><pose>0.318198 0.318198 0.045 0 0 0</pose>
+        <geometry><cylinder><radius>0.04</radius><length>0.05</length></cylinder></geometry><material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <visual name="brazo_3_visual"><pose>-0.159099 -0.159099 0 0 0 -2.35619</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <collision name="brazo_3_collision"><pose>-0.159099 -0.159099 0 0 0 -2.35619</pose>
+        <geometry><box><size>0.45 0.04 0.04</size></box></geometry>
+      </collision>
+      <visual name="motor_3_visual"><pose>-0.318198 -0.318198 0.045 0 0 0</pose>
+        <geometry><cylinder><radius>0.04</radius><length>0.05</length></cylinder></geometry><material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <visual name="pata_+1+1_visual"><pose>0.15 0.15 -0.2 0 0 0</pose>
+        <geometry><box><size>0.025 0.025 0.4</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <visual name="pata_+1-1_visual"><pose>0.15 -0.15 -0.2 0 0 0</pose>
+        <geometry><box><size>0.025 0.025 0.4</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <visual name="pata_-1+1_visual"><pose>-0.15 0.15 -0.2 0 0 0</pose>
+        <geometry><box><size>0.025 0.025 0.4</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <visual name="pata_-1-1_visual"><pose>-0.15 -0.15 -0.2 0 0 0</pose>
+        <geometry><box><size>0.025 0.025 0.4</size></box></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <visual name="patin_+1_visual"><pose>0 0.15 -0.4 0 1.5708 0</pose>
+        <geometry><cylinder><radius>0.0125</radius><length>0.5</length></cylinder></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <collision name="patin_+1_collision"><pose>0 0.15 -0.4 0 1.5708 0</pose>
+        <geometry><cylinder><radius>0.0125</radius><length>0.5</length></cylinder></geometry>
+      </collision>
+      <visual name="patin_-1_visual"><pose>0 -0.15 -0.4 0 1.5708 0</pose>
+        <geometry><cylinder><radius>0.0125</radius><length>0.5</length></cylinder></geometry><material><ambient>0.42 0.4 0.24 1</ambient><diffuse>0.42 0.4 0.24 1</diffuse></material>
+      </visual>
+      <collision name="patin_-1_collision"><pose>0 -0.15 -0.4 0 1.5708 0</pose>
+        <geometry><cylinder><radius>0.0125</radius><length>0.5</length></cylinder></geometry>
+      </collision>
+      <visual name="bateria_visual"><pose>0 0 -0.06 0 0 0</pose>
+        <geometry><box><size>0.2 0.09 0.06</size></box></geometry><material><ambient>0.15 0.15 0.6 1</ambient><diffuse>0.15 0.15 0.6 1</diffuse></material>
+      </visual>
+      <visual name="jetson_visual"><pose>-0.02 0 0.1 0 0 0</pose>
+        <geometry><box><size>0.13 0.12 0.06</size></box></geometry><material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
+      </visual>
+      <visual name="gps_visual"><pose>-0.08 0 0.25 0 0 0</pose>
+        <geometry><box><size>0.08 0.08 0.02</size></box></geometry><material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material>
+      </visual>
+      <visual name="mastil_gps_visual"><pose>-0.08 0 0.18 0 0 0</pose>
+        <geometry><box><size>0.01 0.01 0.12</size></box></geometry><material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
+      </visual>
+      <visual name="cuerpo_visual"><pose>0 0 0.02 0 0 0</pose>
+        <geometry><box><size>0.22 0.22 0.1</size></box></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material>
+      </visual>
+      <collision name="cuerpo_collision"><pose>0 0 0.02 0 0 0</pose>
+        <geometry><box><size>0.22 0.22 0.1</size></box></geometry>
+      </collision>
+      <sensor name="air_pressure_sensor" type="air_pressure">
+        <gz_frame_id>base_link</gz_frame_id>
+        <always_on>1</always_on>
+        <update_rate>50</update_rate>
+        <air_pressure><pressure><noise type="gaussian"><mean>0</mean><stddev>3</stddev></noise></pressure></air_pressure>
+      </sensor>
+      <sensor name="magnetometer_sensor" type="magnetometer">
+        <gz_frame_id>base_link</gz_frame_id>
+        <always_on>1</always_on>
+        <update_rate>100</update_rate>
+        <magnetometer>
+          <x><noise type="gaussian"><stddev>0.0001</stddev></noise></x>
+          <y><noise type="gaussian"><stddev>0.0001</stddev></noise></y>
+          <z><noise type="gaussian"><stddev>0.0001</stddev></noise></z>
+        </magnetometer>
+      </sensor>
+      <sensor name="imu_sensor" type="imu">
+        <gz_frame_id>base_link</gz_frame_id>
+        <always_on>1</always_on>
+        <update_rate>250</update_rate>
+        <imu>
+          <angular_velocity>
+            <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0008726646</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0008726646</stddev></noise></y>
+            <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0008726646</stddev></noise></z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x><noise type="gaussian"><mean>0.0</mean><stddev>0.00637</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0.0</mean><stddev>0.00637</stddev></noise></y>
+            <z><noise type="gaussian"><mean>0.0</mean><stddev>0.00686</stddev></noise></z>
+          </linear_acceleration>
+        </imu>
+      </sensor>
+      <sensor name="navsat_sensor" type="navsat">
+        <gz_frame_id>base_link</gz_frame_id>
+        <always_on>1</always_on>
+        <update_rate>30</update_rate>
+      </sensor>
+    </link>
+    <link name="rotor_0">
+      <pose relative_to="base_link">0.318198 -0.318198 0.07 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.03</mass>
+        <inertia>
+          <ixx>2.3125e-06</ixx><iyy>0.000462312</iyy><izz>0.0004645</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="rotor_0_visual">
+        <pose>-0.0338788 -0.225424 -0.0246273 0 0 0</pose>
+        <geometry><mesh><scale>1.30303 1.30303 1.30303</scale><uri>model://x500_base/meshes/1345_prop_ccw.stl</uri></mesh></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material>
+      </visual>
+    </link>
+    <joint name="rotor_0_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rotor_0</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e+16</lower><upper>1e+16</upper></limit></axis>
+    </joint>
+    <link name="rotor_1">
+      <pose relative_to="base_link">-0.318198 0.318198 0.07 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.03</mass>
+        <inertia>
+          <ixx>2.3125e-06</ixx><iyy>0.000462312</iyy><izz>0.0004645</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="rotor_1_visual">
+        <pose>-0.0338788 -0.225424 -0.0246273 0 0 0</pose>
+        <geometry><mesh><scale>1.30303 1.30303 1.30303</scale><uri>model://x500_base/meshes/1345_prop_ccw.stl</uri></mesh></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material>
+      </visual>
+    </link>
+    <joint name="rotor_1_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rotor_1</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e+16</lower><upper>1e+16</upper></limit></axis>
+    </joint>
+    <link name="rotor_2">
+      <pose relative_to="base_link">0.318198 0.318198 0.07 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.03</mass>
+        <inertia>
+          <ixx>2.3125e-06</ixx><iyy>0.000462312</iyy><izz>0.0004645</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="rotor_2_visual">
+        <pose>-0.0338788 -0.225424 -0.0246273 0 0 0</pose>
+        <geometry><mesh><scale>1.30303 1.30303 1.30303</scale><uri>model://x500_base/meshes/1345_prop_cw.stl</uri></mesh></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material>
+      </visual>
+    </link>
+    <joint name="rotor_2_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rotor_2</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e+16</lower><upper>1e+16</upper></limit></axis>
+    </joint>
+    <link name="rotor_3">
+      <pose relative_to="base_link">-0.318198 -0.318198 0.07 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.03</mass>
+        <inertia>
+          <ixx>2.3125e-06</ixx><iyy>0.000462312</iyy><izz>0.0004645</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="rotor_3_visual">
+        <pose>-0.0338788 -0.225424 -0.0246273 0 0 0</pose>
+        <geometry><mesh><scale>1.30303 1.30303 1.30303</scale><uri>model://x500_base/meshes/1345_prop_cw.stl</uri></mesh></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material>
+      </visual>
+    </link>
+    <joint name="rotor_3_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rotor_3</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e+16</lower><upper>1e+16</upper></limit></axis>
+    </joint>
+    <link name="stereo_link">
+      <pose relative_to="base_link">0.16 0 -0.06 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.03</mass>
+        <inertia>
+          <ixx>1e-05</ixx><iyy>1e-05</iyy><izz>1e-05</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="stereo_visual"><pose>-0.01 0 0 0 0 0</pose>
+        <geometry><box><size>0.01 0.085 0.024</size></box></geometry><material><ambient>0.05 0.3 0.1 1</ambient><diffuse>0.05 0.3 0.1 1</diffuse></material>
+      </visual>
+      <sensor name="left" type="camera">
+        <gz_frame_id>stereo_link</gz_frame_id>
+        <pose>0 0.03 0 0 0 0</pose>
+        <camera>
+          <horizontal_fov>1.274</horizontal_fov>
+          <image><width>640</width><height>480</height><format>L8</format></image>
+          <clip><near>0.1</near><far>30</far></clip>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.007</stddev></noise>
+          <camera_info_topic>stereo/left/camera_info</camera_info_topic>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>5</update_rate>
+        <visualize>false</visualize>
+        <topic>stereo/left/image_raw</topic>
+      </sensor>
+      <sensor name="right" type="camera">
+        <gz_frame_id>stereo_link</gz_frame_id>
+        <pose>0 -0.03 0 0 0 0</pose>
+        <camera>
+          <horizontal_fov>1.274</horizontal_fov>
+          <image><width>640</width><height>480</height><format>L8</format></image>
+          <clip><near>0.1</near><far>30</far></clip>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.007</stddev></noise>
+          <camera_info_topic>stereo/right/camera_info</camera_info_topic>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>5</update_rate>
+        <visualize>false</visualize>
+        <topic>stereo/right/image_raw</topic>
+      </sensor>
+    </link>
+    <joint name="stereo_link_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>stereo_link</child>
+    </joint>
+    <link name="tfluna_link">
+      <pose relative_to="base_link">0.17 0 -0.1 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.005</mass>
+        <inertia>
+          <ixx>1e-05</ixx><iyy>1e-05</iyy><izz>1e-05</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="tfluna_visual">
+        <geometry><box><size>0.02 0.035 0.021</size></box></geometry><material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <sensor name="tfluna" type="gpu_lidar">
+        <gz_frame_id>tfluna_link</gz_frame_id>
+        <topic>tfluna</topic>
+        <update_rate>10</update_rate>
+        <ray><scan><horizontal><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></horizontal><vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical></scan>
+          <range><min>0.2</min><max>8.0</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.03</stddev></noise>
+        </ray>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="tfluna_link_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>tfluna_link</child>
+    </joint>
+    <link name="lidar_sensor_link">
+      <pose relative_to="base_link">0 0 -0.1 0 1.5708 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-05</ixx><iyy>1e-05</iyy><izz>1e-05</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name="lidar" type="gpu_lidar">
+        <gz_frame_id>lidar_sensor_link</gz_frame_id>
+        <update_rate>20</update_rate>
+        <ray><scan><horizontal><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></horizontal><vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical></scan>
+          <range><min>0.08</min><max>30.0</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.01</stddev></noise>
+        </ray>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="lidar_sensor_link_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_sensor_link</child>
+    </joint>
+    <plugin filename="gz-sim-multicopter-motor-model-system"
+            name="gz::sim::systems::MulticopterMotorModel">
+      <jointName>rotor_0_joint</jointName>
+      <linkName>rotor_0</linkName>
+      <turningDirection>ccw</turningDirection>
+      <timeConstantUp>0.04</timeConstantUp>
+      <timeConstantDown>0.06</timeConstantDown>
+      <maxRotVelocity>700.0</maxRotVelocity>
+      <motorConstant>8.00816e-05</motorConstant>
+      <momentConstant>0.02</momentConstant>
+      <commandSubTopic>command/motor_speed</commandSubTopic>
+      <motorNumber>0</motorNumber>
+      <rotorDragCoefficient>0.0002</rotorDragCoefficient>
+      <rollingMomentCoefficient>1e-06</rollingMomentCoefficient>
+      <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+      <motorType>velocity</motorType>
+    </plugin>
+    <plugin filename="gz-sim-multicopter-motor-model-system"
+            name="gz::sim::systems::MulticopterMotorModel">
+      <jointName>rotor_1_joint</jointName>
+      <linkName>rotor_1</linkName>
+      <turningDirection>ccw</turningDirection>
+      <timeConstantUp>0.04</timeConstantUp>
+      <timeConstantDown>0.06</timeConstantDown>
+      <maxRotVelocity>700.0</maxRotVelocity>
+      <motorConstant>8.00816e-05</motorConstant>
+      <momentConstant>0.02</momentConstant>
+      <commandSubTopic>command/motor_speed</commandSubTopic>
+      <motorNumber>1</motorNumber>
+      <rotorDragCoefficient>0.0002</rotorDragCoefficient>
+      <rollingMomentCoefficient>1e-06</rollingMomentCoefficient>
+      <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+      <motorType>velocity</motorType>
+    </plugin>
+    <plugin filename="gz-sim-multicopter-motor-model-system"
+            name="gz::sim::systems::MulticopterMotorModel">
+      <jointName>rotor_2_joint</jointName>
+      <linkName>rotor_2</linkName>
+      <turningDirection>cw</turningDirection>
+      <timeConstantUp>0.04</timeConstantUp>
+      <timeConstantDown>0.06</timeConstantDown>
+      <maxRotVelocity>700.0</maxRotVelocity>
+      <motorConstant>8.00816e-05</motorConstant>
+      <momentConstant>0.02</momentConstant>
+      <commandSubTopic>command/motor_speed</commandSubTopic>
+      <motorNumber>2</motorNumber>
+      <rotorDragCoefficient>0.0002</rotorDragCoefficient>
+      <rollingMomentCoefficient>1e-06</rollingMomentCoefficient>
+      <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+      <motorType>velocity</motorType>
+    </plugin>
+    <plugin filename="gz-sim-multicopter-motor-model-system"
+            name="gz::sim::systems::MulticopterMotorModel">
+      <jointName>rotor_3_joint</jointName>
+      <linkName>rotor_3</linkName>
+      <turningDirection>cw</turningDirection>
+      <timeConstantUp>0.04</timeConstantUp>
+      <timeConstantDown>0.06</timeConstantDown>
+      <maxRotVelocity>700.0</maxRotVelocity>
+      <motorConstant>8.00816e-05</motorConstant>
+      <momentConstant>0.02</momentConstant>
+      <commandSubTopic>command/motor_speed</commandSubTopic>
+      <motorNumber>3</motorNumber>
+      <rotorDragCoefficient>0.0002</rotorDragCoefficient>
+      <rollingMomentCoefficient>1e-06</rollingMomentCoefficient>
+      <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+      <motorType>velocity</motorType>
+    </plugin>
+    <!-- Pose exacta: visión externa para PX4 (POSICION=vision) y el flujo emulado -->
+    <plugin filename="gz-sim-odometry-publisher-system"
+            name="gz::sim::systems::OdometryPublisher">
+      <dimensions>3</dimensions>
+    </plugin>
+  </model>
+</sdf>
