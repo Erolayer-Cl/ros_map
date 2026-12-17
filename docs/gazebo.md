@@ -60,7 +60,7 @@ rmap sim     # o directamente este script; abrir https://localhost:8443/ -> "Map
 | `SENSOR` | `lidar` | `ideal` = `x500_ideal` (el dron propuesto: cámara de profundidad + TF-Luna + flujo óptico, §5.1); `actual` / `actual_tfluna` = `x500_estereo` (la IMX219-83 de hoy, sin o con TF-Luna, §5.2); `lidar` = `x500_lidar3d` (360°); `camara`/`depth` = `x500_depth_vio` (el `x500_depth` de PX4: cámara al frente) |
 | `POSICION` | `vision` (`flujo` con `ideal`) | de dónde saca posición el EKF de PX4: `vision` = pose de Gazebo como visión externa (sin GPS ni brújula, como en un interior); `flujo` = flujo óptico + telémetro abajo, sin GPS, visión ni brújula (sólo `ideal`); `gps` = GPS + magnetómetro simulados (ver §5) |
 | `PX4_GZ_MODEL_POSE` | `0,0,0,0,0,1.5708` | dónde aparece el dron: mirando al norte del escenario (sin brújula, ese rumbo es el 0 del EKF) |
-| `HEADLESS` | `0` | `1` = Gazebo sin ventana |
+| `HEADLESS` | `0` | `1` = Gazebo sin ventana. El simulador va siempre aparte de la ventana: si ésta no abre con la GPU, se reabre por software y la simulación sigue |
 | `AUTO` | `0` | `1` = la misión de mapeo arranca sola |
 | `PANEL_PORT` | `8443` | puerto del panel |
 | `PX4_DIR` | `<UAV_lab>/dependencias/PX4-Autopilot` | dónde está PX4 compilado |

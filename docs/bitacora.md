@@ -493,3 +493,27 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   página.
 - Mientras la lista está abierta no se refresca, para no cambiar lo que se
   está eligiendo.
+
+**Arreglo (2026-12-17): install/ con copias viejas.**
+- **Qué pasó:** `rmap sim` decía "clave desconocida: sala.cerrado", aunque
+  `rmap check` daba OK.
+- **Causa:** un setuptools 81 instalado con `pip --user` (en ~/.local) tapa
+  al de Ubuntu (68). Con él, colcon `--symlink-install` COPIA los paquetes
+  Python en vez de enlazarlos, así que `install/` quedaba viejo después de
+  cada cambio. `rmap check` lee `src/`; `rmap sim` carga `install/`.
+- **Arreglo:** `rmap build` compila con `PYTHONNOUSERSITE=1`. Ahora `install/`
+  enlaza a `src/` (egg-link) y los cambios de Python valen sin recompilar.
+  Los datos (yaml, html, modelos) se siguen copiando: para ésos sí hay que
+  correr `rmap build`.
+
+**Arreglo (2026-12-17): la ventana de Gazebo tumbaba la simulación.**
+- **Qué pasó:** a veces en WSLg la ventana no consigue su contexto OpenGL
+  con d3d12 ("glx: failed to create drisw screen"). Qt abortaba, y como
+  servidor y ventana iban en el mismo `gz sim`, se caía todo: no arrancaban
+  ni PX4 ni la misión.
+- **Arreglo:** el servidor arranca siempre solo, en la GPU y sin ventana
+  (`gz sim -s --headless-rendering`). La ventana va aparte (`gz sim -g`):
+  primero con la GPU y, si se cae en los primeros 10 s, se reabre por
+  software. Una ventana caída ya no frena la simulación.
+- **Medido:** con ventana en la GPU, la misión mapea a 0.86x del tiempo
+  real. `report_render` busca el servidor como `gz sim -s`.

@@ -160,6 +160,7 @@ cleanup() {
   sleep 3
   for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
   pkill -f "gz sim.*$WORLD_SDF" 2>/dev/null || true
+  pkill -f "gz sim -g" 2>/dev/null || true   # la ventana va aparte
   wait 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
@@ -176,10 +177,34 @@ if [ "${GZ_RENDER:-gpu}" != "cpu" ] && [ -e /dev/dxg ] && [ -e /usr/lib/wsl/lib/
           MESA_D3D12_DEFAULT_ADAPTER_NAME="${MESA_D3D12_DEFAULT_ADAPTER_NAME:-NVIDIA}"
           LD_LIBRARY_PATH="/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
 fi
-GZ_ARGS=(-r)
-if [ "${HEADLESS:-0}" = "1" ]; then GZ_ARGS+=(-s --headless-rendering); fi
-env ${GZ_ENV[@]+"${GZ_ENV[@]}"} gz sim "${GZ_ARGS[@]}" "$WORLD_SDF" > "$LOG_DIR/gazebo.log" 2>&1 &
+# El servidor (física + cámaras) va SIEMPRE solo y sin ventana, y la ventana
+# aparte (start_gui). Juntos en un `gz sim`, cuando la ventana no lograba su
+# contexto OpenGL con d3d12 ("glx: failed to create drisw screen", pasa a
+# veces en WSLg) Qt abortaba y se llevaba al servidor: no arrancaba nada.
+env ${GZ_ENV[@]+"${GZ_ENV[@]}"} gz sim -s -r --headless-rendering "$WORLD_SDF" \
+  > "$LOG_DIR/gazebo.log" 2>&1 &
 PIDS+=($!)
+
+# Ventana de Gazebo: primero con la GPU; si se cae al abrir, otra vez por
+# software (llvmpipe: dibuja la vista en la CPU, alcanza para mirar). Que se
+# caiga la ventana ya no frena la simulación.
+GUI_CRASH_WINDOW=10   # s: si muere antes de esto, fue al crear el contexto
+start_gui() {
+  local start pid
+  start=$(date +%s)
+  env ${GZ_ENV[@]+"${GZ_ENV[@]}"} gz sim -g > "$LOG_DIR/gazebo_gui.log" 2>&1 &
+  pid=$!
+  wait "$pid" 2>/dev/null || true
+  if [ ${#GZ_ENV[@]} -gt 0 ] && [ $(( $(date +%s) - start )) -lt "$GUI_CRASH_WINDOW" ]; then
+    echo "⚠️  La ventana de Gazebo no abrió con la GPU (ver $LOG_DIR/gazebo_gui.log):"
+    echo "    la reabro por software. La simulación sigue en la GPU."
+    gz sim -g > "$LOG_DIR/gazebo_gui_cpu.log" 2>&1
+  fi
+}
+if [ "${HEADLESS:-0}" != "1" ]; then
+  start_gui &
+  PIDS+=($!)
+fi
 echo -n "⏳ Esperando a Gazebo"
 for _ in $(seq 1 60); do
   if gz topic -l 2>/dev/null | grep -q "/world/$WORLD/clock"; then break; fi
@@ -192,7 +217,7 @@ gz topic -l 2>/dev/null | grep -q "/world/$WORLD/clock" || { echo "❌ Gazebo no
 # cuando aparece la primera (después de que PX4 crea el dron): se mira al final.
 report_render() {
   local pid
-  pid=$(pgrep -f "gz sim server" | head -1 || true)
+  pid=$(pgrep -f "gz sim (server|-s )" | head -1 || true)   # -s: el servidor va solo
   [ -n "$pid" ] && [ -r "/proc/$pid/maps" ] || return 0
   if grep -q libd3d12 "/proc/$pid/maps"; then
     echo "🎮 Gazebo renderiza en la GPU (d3d12)"
