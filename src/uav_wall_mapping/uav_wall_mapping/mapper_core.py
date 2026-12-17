@@ -253,6 +253,8 @@ class WallMapper:
         self._prior = None             # PriorMap cargado (None = sin mapa previo)
         self._prior_offset = (0.0, 0.0, 0.0)
         self._prior_ref = None         # PriorReference: None mientras no se ancló
+        self._saved_homes = {}         # mapas guardados en esta sesión -> su despegue
+        self._loaded_at = None         # (n, e) del dron al cargar el previo
         self.walls = []
         self.trajectory = []
         self.clouds_integrated = 0
@@ -290,6 +292,7 @@ class WallMapper:
         self.home_ne = None
         self._prior = None
         self._prior_ref = None
+        self._loaded_at = None
         self.grid.clear()
         self.voxels.clear()
         self.tracker.reset()
@@ -661,13 +664,38 @@ class WallMapper:
             here = (float(position_ned[0]), float(position_ned[1]))
         if len(offset) != 3 or not all(math.isfinite(float(v)) for v in offset):
             raise PriorMapError(f'desplazamiento del ancla inválido: {offset}')
+        same_session = here is not None and self._same_session(prior, offset)
+        drone_here = here
+        if same_session:
+            here = tuple(self.home_ne)
         self.reset()
+        self._loaded_at = drone_here
         self._prior = prior
         self._prior_offset = tuple(float(v) for v in offset)
         if here is not None:
             self.home_ne = here
-            return self._apply_prior()
+            if same_session:
+                # Recargarlo otra vez tiene que dar lo mismo.
+                self._saved_homes[prior.name] = here
+            return self._apply_prior() + (' (mismo despegue del mapeo)' if same_session else '')
         return f'mapa {prior.name} cargado: se ancla con la primera posición del dron'
+
+    def remember_saved(self, name, home_ne):
+        """Anota un mapa guardado por este nodo y el despegue con que se hizo."""
+        if home_ne is not None:
+            self._saved_homes[str(name)] = tuple(float(v) for v in home_ne)
+
+    def _same_session(self, prior, offset):
+        """True si el mapa lo guardó este nodo y el despegue no cambió desde entonces.
+
+        Entonces el marco del EKF es el mismo y el mapa ya está donde va: se
+        ancla en su despegue, no donde quedó el dron. Al volver del mapeo el
+        dron aterriza a 0.3-0.6 m de la marca; anclar ahí corría todo el mapa
+        eso y la ruta aterrizaba por "el mapa no coincide" (Gazebo, caso 18).
+        """
+        if self.home_ne is None or any(float(v) != 0.0 for v in offset):
+            return False
+        return self._saved_homes.get(prior.name) == tuple(self.home_ne)
 
     def unload_prior(self, position_ned=None):
         """Descarta el mapa previo (y el mapa en vivo). Sólo en tierra: en el
@@ -710,6 +738,7 @@ class WallMapper:
         el texto para el log, o None si no había nada que hacer."""
         if self._prior is None or self._prior_ref is not None or self.home_ne is None:
             return None
+        self._loaded_at = self.home_ne
         return self._apply_prior()
 
     def prior_status(self, with_offset=False):
@@ -722,6 +751,7 @@ class WallMapper:
         anchored = self._prior_ref is not None
         agreement, hits = self._prior_ref.agreement() if anchored else (math.nan, 0)
         anchor = self.home_ne if anchored else (math.nan, math.nan)
+        loaded_at = self._loaded_at if anchored and self._loaded_at else (math.nan, math.nan)
         offset_m = offset_yaw_deg = math.nan
         if with_offset and anchored:
             estimate = self._prior_ref.estimate_offset(self.home_ne)
@@ -730,6 +760,7 @@ class WallMapper:
         return {'name': self._prior.name if self._prior is not None else '',
                 'loaded': anchored, 'agreement': float(agreement), 'hits': int(hits),
                 'anchor_n': float(anchor[0]), 'anchor_e': float(anchor[1]),
+                'loaded_n': float(loaded_at[0]), 'loaded_e': float(loaded_at[1]),
                 'offset_m': float(offset_m), 'offset_yaw_deg': float(offset_yaw_deg)}
 
     def known_fraction(self, area):

@@ -10,5 +10,7 @@ float32 agreement           # fracción de impactos vivos junto a una pared del 
 uint32 hits                 # impactos usados para la concordancia
 float32 anchor_n            # despegue actual en NED (m)
 float32 anchor_e
+float32 loaded_n            # dónde estaba el dron al cargarlo (NED, m). Distinto
+float32 loaded_e            # del ancla si el mapa es de esta misma sesión
 float32 offset_m            # corrimiento estimado del mapa (m)
 float32 offset_yaw_deg      # giro estimado del mapa (grados)

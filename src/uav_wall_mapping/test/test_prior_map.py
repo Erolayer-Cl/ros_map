@@ -198,6 +198,26 @@ class SeedTest(unittest.TestCase):
         self.assertTrue(mapper.prior_status()['loaded'])
         self.assertGreaterEqual(near_max(mapper.snapshot(), 3.0 + ROOM_HALF, 4.0), 65)
 
+    def test_mapa_de_esta_sesion_se_ancla_en_su_despegue(self):
+        """Mapear, aterrizar a 0.6 m de la marca y cargar ese mapa: mismo
+        marco, no se corre (en Gazebo corrido daba "el mapa no coincide")."""
+        mapper = WallMapper(MapperConfig())
+        mapper.update_trajectory((0.0, 0.0, 0.0))
+        mapper.remember_saved('sala', mapper.home_ne)
+        for _ in range(2):          # recargarlo da lo mismo
+            text = mapper.load_prior(self.prior, (0.6, 0.0, 0.0))
+            self.assertIn('mismo despegue', text)
+            status = mapper.prior_status()
+            self.assertEqual((status['anchor_n'], status['anchor_e']), (0.0, 0.0))
+            self.assertEqual((status['loaded_n'], status['loaded_e']), (0.6, 0.0))
+
+    def test_mapa_de_otra_sesion_se_ancla_donde_esta_el_dron(self):
+        mapper = WallMapper(MapperConfig())
+        mapper.update_trajectory((0.0, 0.0, 0.0))
+        mapper.remember_saved('otro', mapper.home_ne)
+        mapper.load_prior(self.prior, (0.6, 0.0, 0.0))
+        self.assertEqual(mapper.prior_status()['anchor_n'], 0.6)
+
     def test_reset_olvida_el_previo(self):
         mapper = self.fresh()
         mapper.reset()

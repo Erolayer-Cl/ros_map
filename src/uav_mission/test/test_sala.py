@@ -105,6 +105,11 @@ class SalaTest(unittest.TestCase):
         params = sala.mission_params(sala.load(None))
         self.assertFalse(any(k.startswith(('avoid.', 'plan.')) for k in params))
 
+    def test_la_ruta_vuela_a_la_altura_del_mapeo(self):
+        params = sala.mission_params(sala.load(_write('sala:\n  altura: 1.6\n')))
+        self.assertEqual(params['route.altitude'], params['map_mission.altitude'])
+        self.assertEqual(params['route.altitude'], 1.6)
+
     def test_area_del_escenario_tiene_prioridad(self):
         params = sala.mission_params(sala.load(None), area=[0, 0, 3, 3])
         self.assertEqual(params['map_mission.area'], [0.0, 0.0, 3.0, 3.0])

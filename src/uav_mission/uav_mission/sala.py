@@ -256,6 +256,10 @@ def mission_params(cfg, area=None):
         'map_mission.area': [float(v) for v in (area if area is not None else s['area'])],
         'map_mission.altitude': float(s['altura']),
         'takeoff_altitude': float(s['altura']),
+        # La ruta vuela a la altura del mapeo: la misma franja de la grilla.
+        # Con la de mission.yaml (2.5 m) la cámara veía la sala desde otra
+        # altura, el mapa "no coincidía" (1-2 %) y la ruta aterrizaba sin volar.
+        'route.altitude': float(s['altura']),
         'cruise_speed': float(s['velocidad']),
         'map_mission.max_duration': float(s['duracion_max']),
         'map_mission.return_home': bool(s['volver_al_inicio']),

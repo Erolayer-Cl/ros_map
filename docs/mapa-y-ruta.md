@@ -18,7 +18,10 @@ Decisiones (2026-12-15, con el usuario):
    Marcar en el piso dónde despegó el dron y hacia dónde miraba.
 2. Otro día: poner el dron **en la marca, mirando igual**, y arrancar.
 3. Panel → "Mapa guardado y ruta": elegir el mapa → **Cargar mapa**. El mapa
-   aparece enseguida, anclado a donde está el dron.
+   aparece enseguida, anclado a donde está el dron. Excepción: un mapa
+   guardado en esta misma sesión (sin reiniciar el mapper) se ancla en el
+   despegue del mapeo, porque el marco del EKF es el mismo. Así no importa
+   que el dron haya aterrizado a 0.5 m de la marca.
 4. **Marcar puntos**: cada clic en el plano agrega un punto (arrastrar sigue
    moviendo la vista). "Deshacer" / "Borrar".
 5. **Revisar ruta**: valida en tierra (A* tramo por tramo) y dibuja el camino,
@@ -94,7 +97,7 @@ no las tome por efímeras. Las reglas de esos valores están en
    anterior, y con menos de `route.max_unknown_fraction` del camino por zona
    sin mapear. Los motivos están en la tabla `ROUTE_REJECTIONS`. El A* corre
    fuera del lock (`prepare_route` → `check_route` → `start_route`).
-2. Despega a `route.altitude` y gira 360°.
+2. Despega a `route.altitude` (= `sala.altura`, la del mapeo) y gira 360°.
 3. Chequeo del ancla: con concordancia < `route.min_agreement` (0.6),
    corrimiento > `route.max_offset` (0.5 m) o giro >
    `route.max_offset_yaw_deg` (5°), o sin datos en `route.check_timeout`

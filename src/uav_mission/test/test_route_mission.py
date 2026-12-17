@@ -129,6 +129,20 @@ class RouteMissionTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('donde se cargó el mapa', msg)
 
+    def test_mapa_de_esta_sesion_vale_aunque_el_dron_no_este_en_el_ancla(self):
+        """Ancla = despegue del mapeo (0, 0); el dron aterrizó en (0.6, 0) y
+        el mapa se cargó ahí: lo que cuenta es dónde estaba al cargarlo."""
+        core, vehicle = self.ready(prior=dict(ALIGNED, loaded_n=0.0, loaded_e=0.0))
+        ok, msg = core.request_route([(-3.0, -3.0)], 0.1, planner())
+        self.assertTrue(ok, msg)
+        core2, _ = self.ready(prior=dict(ALIGNED, anchor_n=-0.6, loaded_n=0.0, loaded_e=0.0))
+        ok, msg = core2.request_route([(-3.0, -3.0)], 0.1, planner())
+        self.assertTrue(ok, msg)
+        core3, _ = self.ready(prior=dict(ALIGNED, loaded_n=2.0, loaded_e=0.0))
+        ok, msg = core3.request_route([(-3.0, -3.0)], 0.1, planner())
+        self.assertFalse(ok)
+        self.assertIn('donde se cargó el mapa', msg)
+
     def test_puntos_basura_o_demasiados(self):
         core, _ = self.ready()
         for points in ([('a', 1)], [(1.0,)], [(math.inf, 0.0)], [(0.0, 0.0)] * 21, None):

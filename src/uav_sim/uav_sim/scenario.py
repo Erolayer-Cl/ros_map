@@ -319,6 +319,8 @@ def mission_overrides(scenario, mission):
             out['map_mission.area'] = [float(v) for v in m['area']]
         if 'altura' in m:
             out['map_mission.altitude'] = float(m['altura'])
+            # En la misma sesión se vuela después una ruta sobre este mapa.
+            out['route.altitude'] = float(m['altura'])
         if 'estrategia' in m:
             out['map_mission.strategy'] = str(m['estrategia'])
     if mission == 'ruta' and 'altura' in m:

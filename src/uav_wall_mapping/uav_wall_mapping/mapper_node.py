@@ -771,8 +771,10 @@ class MapperNode(GuardedNodeMixin, Node):
                 state = self.mapper.capture_state()
             self.mapper.extract_walls(state)
             prefix = str(self.get_parameter('map_prefix').value or 'mapa')
-            files = save_map_bundle(self._output_dir(), f'{prefix}_{stamp}', state,
-                                    {'fecha': stamp})
+            name = f'{prefix}_{stamp}'
+            files = save_map_bundle(self._output_dir(), name, state, {'fecha': stamp})
+            with self.lock:
+                self.mapper.remember_saved(name, state.home_ne)
         except OSError as exc:
             response.success = False
             response.message = f'no se pudo guardar el mapa: {exc}'
@@ -836,7 +838,8 @@ class MapperNode(GuardedNodeMixin, Node):
         msg.name = status['name']
         msg.loaded = status['loaded']
         msg.hits = max(0, status['hits'])
-        for field in ('agreement', 'anchor_n', 'anchor_e', 'offset_m', 'offset_yaw_deg'):
+        for field in ('agreement', 'anchor_n', 'anchor_e', 'loaded_n', 'loaded_e',
+                      'offset_m', 'offset_yaw_deg'):
             setattr(msg, field, float(status[field]))
         self.pub_prior.publish(msg)
 

@@ -200,7 +200,8 @@ ALLOWED_MISSION_WORDS = ('todas', 'ninguna') + tuple(MISSION_NAMES.values())
 
 # Sin mapa previo (o mientras no llega `/map/prior`). NaN = "no sé".
 NO_PRIOR = {'name': '', 'loaded': False, 'agreement': math.nan, 'hits': 0,
-            'anchor_n': math.nan, 'anchor_e': math.nan, 'offset_m': math.nan,
+            'anchor_n': math.nan, 'anchor_e': math.nan, 'loaded_n': math.nan,
+            'loaded_e': math.nan, 'offset_m': math.nan,
             'offset_yaw_deg': math.nan}
 WAIT_FOR_DATA = 'esperando datos'   # resultado del chequeo del ancla: todavía no se sabe
 
@@ -630,7 +631,8 @@ class MissionCore:
             clean['name'] = str(status.get('name', ''))[:120]
             clean['loaded'] = bool(status.get('loaded', False))
             clean['hits'] = int(status.get('hits', 0) or 0)
-            for key in ('agreement', 'anchor_n', 'anchor_e', 'offset_m', 'offset_yaw_deg'):
+            for key in ('agreement', 'anchor_n', 'anchor_e', 'loaded_n', 'loaded_e',
+                        'offset_m', 'offset_yaw_deg'):
                 value = float(status.get(key, math.nan))
                 clean[key] = value if math.isfinite(value) else math.nan
         except (AttributeError, TypeError, ValueError):
@@ -764,7 +766,13 @@ class MissionCore:
         prior = self.prior
         if not prior['loaded']:
             return False, 'no hay un mapa cargado: elegir uno en "Cargar mapa" (con el dron en tierra)'
-        moved = math.hypot(self.position[0] - prior['anchor_n'], self.position[1] - prior['anchor_e'])
+        # Se mide desde donde estaba el dron al cargarlo: con un mapa de esta
+        # misma sesión el ancla es el despegue del mapeo, no ese punto.
+        # (Un mapper viejo no manda loaded_*: entonces vale el ancla.)
+        ref_n, ref_e = prior['loaded_n'], prior['loaded_e']
+        if not (math.isfinite(ref_n) and math.isfinite(ref_e)):
+            ref_n, ref_e = prior['anchor_n'], prior['anchor_e']
+        moved = math.hypot(self.position[0] - ref_n, self.position[1] - ref_e)
         if not moved <= float(self.p('route.max_anchor_distance')):
             return False, (f'el dron está a {moved:.1f} m de donde se cargó el mapa: ponerlo en la '
                            'marca de despegue y volver a cargarlo')

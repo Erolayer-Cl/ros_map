@@ -30,6 +30,7 @@ def with_sala(cfg, overrides):
     out = sala_cfg.mission_params(cfg, area=overrides.get('map_mission.area'))
     if 'map_mission.altitude' in overrides:
         out['takeoff_altitude'] = overrides['map_mission.altitude']
+        out['route.altitude'] = overrides['map_mission.altitude']
     out.update(overrides)
     return out
 

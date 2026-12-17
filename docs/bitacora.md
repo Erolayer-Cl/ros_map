@@ -517,3 +517,24 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   software. Una ventana caída ya no frena la simulación.
 - **Medido:** con ventana en la GPU, la misión mapea a 0.86x del tiempo
   real. `report_render` busca el servidor como `gz sim -s`.
+
+**Arreglo (2026-12-17): la ruta no volaba después de mapear en la misma sesión.**
+- **Qué pasó:** en Gazebo (caso 18) se mapeó, se cargó ese mapa en el panel
+  y se pidió una ruta. El dron despegaba, giraba y aterrizaba: "el mapa no
+  coincide: sólo 1 % de lo visto cae sobre una pared del mapa".
+- **Causas:**
+  1. El dron vuelve del mapeo y aterriza a 0.3-0.6 m de la marca. El mapa se
+     anclaba donde estaba el dron, así que quedaba corrido eso.
+  2. La ruta volaba a `route.altitude` de mission.yaml (2.5 m), no a la del
+     mapeo (1.6 m). `sala.py` y el escenario sólo pasaban la altura al mapeo.
+- **Arreglo:**
+  - El mapper anota los mapas que guarda (`remember_saved`). Si se carga uno
+    de esta misma sesión, con el mismo despegue, el marco del EKF es el mismo:
+    se ancla en el despegue del mapeo, no donde quedó el dron.
+  - `PriorMapStatus` trae `loaded_n/e`, dónde estaba el dron al cargarlo. La
+    misión mide desde ahí si el dron se movió, no desde el ancla.
+  - `route.altitude` = `sala.altura` (o la altura del escenario).
+- **Dónde:** `mapper_core.load_prior`/`_same_session`, `mapper_node._srv_save`,
+  `PriorMapStatus.msg`, `mission_core._prior_ready`, `sala.mission_params`,
+  `scenario.mission_overrides`, `launch/_common.with_sala`. Pruebas en
+  `test_prior_map.py`, `test_route_mission.py` y `test_sala.py`.

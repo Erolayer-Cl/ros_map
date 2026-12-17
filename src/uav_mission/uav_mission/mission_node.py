@@ -250,7 +250,7 @@ class MissionNode(GuardedNodeMixin, Node):
     def _on_prior(self, msg):
         status = {name: getattr(msg, name) for name in (
             'name', 'loaded', 'agreement', 'hits', 'anchor_n', 'anchor_e',
-            'offset_m', 'offset_yaw_deg')}
+            'loaded_n', 'loaded_e', 'offset_m', 'offset_yaw_deg')}
         with self.lock:
             self.core.update_prior(status)
 
