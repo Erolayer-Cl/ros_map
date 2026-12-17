@@ -35,6 +35,13 @@ from uav_mission.planner import (GridPlanner, path_lookahead, path_remaining_len
                                  validate_route)
 
 
+# Banderas de `estimator_status_flags` de PX4 que dicen de dónde saca la
+# posición el EKF. Adentro sirven las locales (visión externa, flujo óptico).
+LOCAL_POSITION_FLAGS = ('cs_ev_pos', 'cs_ev_vel', 'cs_opt_flow')
+GPS_FLAGS = ('cs_gnss_pos', 'cs_gnss_vel', 'cs_gps')
+POSITION_FLAGS = LOCAL_POSITION_FLAGS + GPS_FLAGS + ('cs_inertial_dead_reckoning',)
+
+
 class State(IntEnum):
     # Los valores coinciden con las constantes STATE_* de uav_map_msgs/MissionStatus.
     IDLE = 0
@@ -166,6 +173,12 @@ DEFAULTS = {
     # pasa de esto, frena y (tras pose_loss_land_after) aterriza. Detecta la
     # deriva lenta con xy_valid en true (flujo óptico sobre piso liso). 0 = no.
     'nav.max_position_error': 1.0,      # m
+    # Sitio cerrado (sala, casa, galpón): el GPS no sirve adentro (rebota en
+    # paredes y techo, salta metros y tuerce el plano). Con esto el mapeo y la
+    # ruta no despegan si el EKF de PX4 lo está usando, y en vuelo sin visión
+    # ni flujo óptico se frena y aterriza. Lo fija `sala.cerrado` de
+    # sala.yaml (false = al aire libre); Gazebo con `posicion: gps` lo apaga.
+    'nav.indoor': True,
     'avoid.sensor_loss_land_after': 10.0,  # s sin datos de obstáculos en vuelo: aterrizar (0 = nunca)
     'avoid.on_return_failure': 'land',  # land | hold: si no se puede volver al despegue
     'nav.max_tracking_error': 0.75,     # m (KR usa 0.75): más lejos de la referencia = frenar (0 = off)
@@ -226,6 +239,9 @@ def validate_params(p):
                  'avoid.creep_min_travel'):
         if not num(name) >= 0.0:
             errors.append(f'{name} = {p(name)}: no puede ser negativo')
+
+    if not isinstance(p('nav.indoor'), bool):
+        errors.append(f"nav.indoor = {p('nav.indoor')!r}: tiene que ser true o false")
 
     rate = num('control_rate')
     if 0.0 < rate < 10.0:
@@ -355,6 +371,9 @@ class MissionCore:
         self.heading = 0.0
         self.position_valid = False
         self.position_error = math.nan   # eph de PX4 (m); NaN = no se sabe
+        # Banderas del EKF de PX4 (estimator_status_flags). None = nunca
+        # llegaron (simulación sin PX4): no se juzga la fuente.
+        self.position_flags = None
         self.armed = False
         self.offboard = False
         self._sectors = None
@@ -538,6 +557,12 @@ class MissionCore:
         if math.isfinite(float(heading)):
             self.heading = float(heading)
 
+    def update_position_source(self, flags):
+        """Qué usa el EKF de PX4 para la posición (`estimator_status_flags`
+        como dict de bools). Lo juzgan `_indoor_start_problem` (antes de
+        despegar) y `_indoor_position_lost` (en vuelo)."""
+        self.position_flags = {name: bool(flags.get(name)) for name in POSITION_FLAGS}
+
     def update_status(self, armed, offboard):
         was_offboard = self.offboard
         self.armed = bool(armed)
@@ -669,6 +694,9 @@ class MissionCore:
             return False, f'la misión ya está corriendo ({self.state.name})'
         if not self.position_valid or self.position is None:
             return False, 'todavía no hay posición local válida de PX4'
+        problem = self._indoor_start_problem()
+        if problem:
+            return False, problem
         if (self.p('avoid.enabled') and self.p('avoid.require_sensors')
                 and not self._sectors_fresh(now)):
             return False, ('no llegan datos de obstáculos (/obstacles/sectors): ¿está '
@@ -1025,7 +1053,9 @@ class MissionCore:
         Devuelve True si tomó el control de este ciclo."""
         age = 0.0 if self._pose_time is None else now - self._pose_time
         imprecise = self._position_imprecise()
-        lost = (not self.position_valid) or age > float(self.p('nav.pose_timeout')) or imprecise
+        no_indoor = self._indoor_position_lost()
+        lost = ((not self.position_valid) or age > float(self.p('nav.pose_timeout'))
+                or imprecise or no_indoor)
         if not lost:
             if self._pose_lost_since is not None:
                 self.log('info', f'posición de PX4 recuperada tras {now - self._pose_lost_since:.1f} s')
@@ -1037,12 +1067,16 @@ class MissionCore:
             if imprecise:
                 self.log('warn', f'posición imprecisa: PX4 estima {self.position_error:.1f} m de '
                                  'error (eph). ¿Deriva del flujo óptico? Frenando')
+            elif no_indoor:
+                self.log('warn', 'sitio cerrado: el EKF de PX4 se quedó sin visión ni flujo '
+                                 'óptico (sólo GPS o a ciegas): frenando')
             else:
                 self.log('warn', 'sin posición válida de PX4 (vehicle_local_position cortada o '
                                  'xy_valid = false): frenando con la referencia fija')
         self.velocity_setpoint = None
         land_after = float(self.p('nav.pose_loss_land_after'))
         why = (f'posición imprecisa (eph {self.position_error:.1f} m)' if imprecise
+               else 'sin posición de interiores (visión o flujo)' if no_indoor
                else 'sin posición válida')
         if land_after > 0.0 and now - self._pose_lost_since > land_after:
             self._request_land(f'{why} hace {now - self._pose_lost_since:.1f} s: '
@@ -1061,6 +1095,29 @@ class MissionCore:
         error = self.position_error
         return (limit > 0.0 and math.isfinite(error) and error > limit
                 and self.state != State.TAKEOFF)
+
+    def _indoor_start_problem(self):
+        """Por qué no se despega en un sitio cerrado con la fuente de posición
+        de hoy ('' = se puede). En tierra puede no haber fuente todavía: el
+        flujo óptico recién se fusiona al despegar, y eso no se rechaza."""
+        if not self.p('nav.indoor') or self.position_flags is None:
+            return ''
+        if any(self.position_flags[name] for name in GPS_FLAGS):
+            return ('sitio cerrado (nav.indoor): el EKF de PX4 está usando GPS, que adentro '
+                    'salta y tuerce el plano. Apagarlo (EKF2_GPS_CTRL = 0) y volar con flujo '
+                    'óptico o visión (docs/sensores.md §4)')
+        return ''
+
+    def _indoor_position_lost(self):
+        """En vuelo en un sitio cerrado, el EKF ya no tiene visión ni flujo
+        óptico (le queda sólo GPS o va a ciegas por inercia): es posición perdida.
+        No cuenta en el despegue, cuando el flujo óptico recién entra."""
+        if (not self.p('nav.indoor') or self.position_flags is None
+                or self.state == State.TAKEOFF):
+            return False
+        flags = self.position_flags
+        local = any(flags[name] for name in LOCAL_POSITION_FLAGS)
+        return not local or flags['cs_inertial_dead_reckoning']
 
     def _sensor_failsafe(self, now):
         """Sin datos de obstáculos en vuelo por mucho tiempo: aterrizar en el

@@ -38,13 +38,13 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
 
-from px4_msgs.msg import (OffboardControlMode, TrajectorySetpoint, VehicleCommand,
-                          VehicleLocalPosition, VehicleStatus)
+from px4_msgs.msg import (EstimatorStatusFlags, OffboardControlMode, TrajectorySetpoint,
+                          VehicleCommand, VehicleLocalPosition, VehicleStatus)
 from uav_map_msgs.msg import MissionStatus, ObstacleSectors, PriorMapStatus, WallArray
 from uav_map_msgs.srv import SetRoute
 
-from uav_mission.mission_core import (DEFAULTS, FLYING_STATES, MissionCore, MissionType, State,
-                                      check_route)
+from uav_mission.mission_core import (DEFAULTS, FLYING_STATES, POSITION_FLAGS, MissionCore,
+                                      MissionType, State, check_route)
 from uav_mission.planner import PlanResult
 from uav_wall_mapping.guard import GuardedNodeMixin, spin_lanes
 from uav_wall_mapping.occupancy import GridSnapshot
@@ -87,6 +87,8 @@ class MissionNode(GuardedNodeMixin, Node):
         # `ros2 topic list | grep fmu/out`.
         self.declare_parameter('px4.local_position_topic', '/fmu/out/vehicle_local_position_v1')
         self.declare_parameter('px4.status_topic', '/fmu/out/vehicle_status_v1')
+        # Fuente de posición del EKF: con nav.indoor no se vuela con GPS.
+        self.declare_parameter('px4.estimator_flags_topic', '/fmu/out/estimator_status_flags')
         self.declare_parameter('px4.target_system', 1)
         self.declare_parameter('auto_start', '')           # '' | 'waypoints' | 'mapeo'
         self.declare_parameter('map_frame', 'map')
@@ -117,6 +119,9 @@ class MissionNode(GuardedNodeMixin, Node):
                                  self._on_position, PX4_QOS, callback_group=inputs)
         self.create_subscription(VehicleStatus, self.get_parameter('px4.status_topic').value,
                                  self._on_status, PX4_QOS, callback_group=inputs)
+        self.create_subscription(EstimatorStatusFlags,
+                                 self.get_parameter('px4.estimator_flags_topic').value,
+                                 self._on_estimator_flags, PX4_QOS, callback_group=inputs)
         self.create_subscription(ObstacleSectors, '/obstacles/sectors', self._on_sectors,
                                  SECTORS_QOS, callback_group=inputs)
         self.create_subscription(OccupancyGrid, '/map', self._on_map, MAP_QOS, callback_group=inputs)
@@ -183,6 +188,11 @@ class MissionNode(GuardedNodeMixin, Node):
             self.core.update_vehicle((msg.x, msg.y, msg.z), (msg.vx, msg.vy, msg.vz),
                                      msg.heading, valid=bool(msg.xy_valid and msg.z_valid),
                                      stamp=self._now(), position_error=msg.eph)
+
+    def _on_estimator_flags(self, msg):
+        with self.lock:
+            self.core.update_position_source(
+                {name: bool(getattr(msg, name, False)) for name in POSITION_FLAGS})
 
     def _on_status(self, msg):
         with self.lock:

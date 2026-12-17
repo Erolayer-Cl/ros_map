@@ -438,3 +438,58 @@ vuelta al despegue falla como con `x500_estereo`. El tamaño real (radio
   estaba y el dron del lab es aparte.
 - **Ojo:** editar `rmap` desde Windows le saca el bit de ejecución
   (`chmod +x rmap`).
+
+**Agregado (2026-12-17): elegir el escenario desde rmap.**
+- `rmap scenario <nombre|número>` lo guarda en sala.yaml. Sólo cambia el
+  valor; el comentario de la línea queda. Sin argumento dice cuál está elegido.
+- `rmap sim <escenario>` lo usa sólo en esa corrida, como ya hacía `rmap map`.
+- `rmap scenarios` marca el elegido con ▶.
+- Vale el número solo (`16`; `6` = 06_habitacion) porque los nombres son largos.
+
+**Agregado (2026-12-17): el último mapa escaneado queda elegido.**
+- En el panel, la lista "Cargar mapa" marca el primero (el más nuevo) con
+  "último mapa escaneado" y lo deja elegido. Si se elige otro a mano, se
+  respeta al recargar la lista. Después de "Guardar mapa", pasa al recién
+  guardado.
+- `rmap route` sin nombre (o `last`) usa el último mapa.
+- Sin escenario pedido, `rmap route` toma el del nombre del mapa
+  (`<escenario>_<fecha>_<hora>`). Así no se vuela el plano de una casa dentro
+  de otra.
+- `rmap maps` marca el último con ▶.
+
+## 18. Sitios cerrados: la misión no vuela con GPS (`nav.indoor`)
+
+**Qué:** el mapeo y la ruta se van a usar adentro. Con `nav.indoor` (true por
+defecto), la misión lee `/fmu/out/estimator_status_flags`:
+- **Antes de despegar**, mapeo, ruta y waypoints se rechazan si el EKF usa GPS,
+  solo o mezclado. Se acepta visión, flujo óptico o "nada todavía" en tierra
+  (el flujo entra al despegar).
+- **En vuelo**, quedarse sin visión ni flujo (sólo GPS o a ciegas por
+  inercia) cuenta como posición perdida: frena y, pasados
+  `nav.pose_loss_land_after`, aterriza. No cuenta en el despegue.
+
+Sin banderas (simulación sin PX4) no se juzga. Gazebo con `posicion: gps`
+pone `nav.indoor` en false. El panel marca GPS mezclado como aviso, igual
+que la misión (antes lo daba por bueno).
+
+**Por qué:** pedido del usuario: el dron vuela en sitios cerrados. Adentro el
+GPS rebota, salta metros y tuerce el plano. Hasta ahora el panel y `hitl`
+avisaban, pero la misión despegaba igual.
+
+**Dónde:** `mission_core.py` (`nav.indoor`, `update_position_source`,
+`_indoor_start_problem`, `_indoor_position_lost`), `mission_node.py`,
+`test_hardening.py` (6 pruebas), `dashboard_core.position_source`,
+`gazebo.launch.py`, `qa/nodos/fakeros.py`.
+
+**Cambio (2026-12-17): `sala.cerrado` en sala.yaml.** La regla de sitio
+cerrado es una opción del usuario: `sala.cerrado: true` (por defecto) la
+activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
+
+**Agregado (2026-12-17): "último mapa escaneado" visible en el panel.**
+- La sección "Mapa guardado y ruta" muestra siempre el último mapa: nombre,
+  fecha legible y conteo de paredes.
+- La lista de mapas se refresca cada 10 s. Al terminar un mapeo el mapa se
+  guarda solo, sin "Guardar mapa", y antes no aparecía hasta recargar la
+  página.
+- Mientras la lista está abierta no se refresca, para no cambiar lo que se
+  está eligiendo.

@@ -252,7 +252,8 @@ class DashboardTest(unittest.TestCase):
         text, level = position_source({'cs_gnss_pos': True})
         self.assertEqual(level, 'warn')
         self.assertIn('deriva', text)
-        self.assertEqual(position_source({'cs_gnss_pos': True, 'cs_opt_flow': True})[1], 'ok')
+        # Sitio cerrado: GPS mezclado con flujo también es aviso (la misión no despega).
+        self.assertEqual(position_source({'cs_gnss_pos': True, 'cs_opt_flow': True})[1], 'warn')
         # Inercia pura: aunque quede una bandera vieja, es "a ciegas".
         self.assertEqual(position_source({'cs_opt_flow': True,
                                           'cs_inertial_dead_reckoning': True})[1], 'bad')

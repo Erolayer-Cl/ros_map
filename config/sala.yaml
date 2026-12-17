@@ -24,6 +24,9 @@ sala:
   mapa_previo: ''          # mapa guardado a cargar al arrancar (o "Cargar mapa" en el panel)
   #                          para volar una ruta; el dron arranca en la MISMA marca y rumbo
   #                          que al mapear (docs/mapa-y-ruta.md)
+  cerrado: true            # true = sitio cerrado (sala, casa, galpón): adentro el GPS salta,
+  #                          así que mapeo y ruta NO despegan si PX4 lo usa, y en vuelo sin
+  #                          flujo óptico ni visión aterrizan. false = al aire libre (GPS ok)
 
 seguridad:
   radio_dron: 0.45         # m, del centro a la punta de la hélice (medirlo)

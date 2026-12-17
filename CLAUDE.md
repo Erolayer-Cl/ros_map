@@ -238,6 +238,10 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   lisas, QA 9g). Las etapas banco/a_mano/manual igual se pueden hacer.
 - Posición imprecisa = perdida: `eph` > `nav.max_position_error` (1 m) frena y
   aterriza, salvo en TAKEOFF (con flujo óptico el eph en tierra es grande).
+- Sitios cerrados (`sala.cerrado` de sala.yaml -> `nav.indoor`, true): no se despega si el EKF usa GPS
+  (`estimator_status_flags`, solo o mezclado); en vuelo, sin visión ni flujo
+  = posición perdida (salvo TAKEOFF). Sin banderas no se juzga (sim sin PX4).
+  Sólo Gazebo con `posicion: gps` lo apaga. No relajarlo: adentro el GPS salta.
 - Fuera de una etapa de `rmap hitl`, el dron real sólo permite "Mapear
   sala" (`allowed_missions: mapeo`): los waypoints por defecto van a 15 m.
 - Logger: tampoco `(a if ok else b)(msg)`: es el mismo renglón (rompió los

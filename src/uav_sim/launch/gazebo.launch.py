@@ -110,6 +110,10 @@ def _setup(context):
     kind, overrides = scenario_mission(scenario, LaunchConfiguration('mision').perform(context))
     cfg = load_sala(LaunchConfiguration('sala').perform(context))
     overrides = with_sala(cfg, overrides)
+    # Probar con GPS simulado es a propósito: ahí no rige la regla de sitio
+    # cerrado (si no, la misión no despegaría).
+    if LaunchConfiguration('posicion').perform(context) == 'gps':
+        overrides['nav.indoor'] = False
     auto = LaunchConfiguration('auto').perform(context).lower() in ('1', 'true', 'si', 'sí')
     port = int(LaunchConfiguration('panel_port').perform(context))
     panel_extra = {}

@@ -34,6 +34,15 @@ class SalaTest(unittest.TestCase):
         self.assertEqual(cfg, sala.DEFAULTS)
         self.assertEqual(sala.problems(cfg), [])
 
+    def test_sitio_cerrado(self):
+        """sala.cerrado pasa a la misión como nav.indoor (por defecto: cerrado)."""
+        self.assertTrue(sala.mission_params(sala.load(_write('')))['nav.indoor'])
+        cfg = sala.load(_write('sala:\n  cerrado: false\n'))
+        self.assertEqual(sala.problems(cfg), [])
+        self.assertFalse(sala.mission_params(cfg)['nav.indoor'])
+        cfg = sala.load(_write('sala:\n  cerrado: si\n'))
+        self.assertTrue(any('sala.cerrado' in p for p in sala.problems(cfg)))
+
     def test_puertos_serie(self):
         """El TF-Luna va por su propio puerto (adaptador USB-serie)."""
         self.assertEqual(sala.DEFAULTS['dron']['puerto_telemetro'], '/dev/ttyUSB0')

@@ -174,9 +174,9 @@ def position_source(flags):
     """(texto, nivel) de la fuente de posición horizontal del EKF de PX4.
 
     `flags`: dict con los campos de `estimator_status_flags` (cs_*). Nivel:
-    'ok' (visión o flujo óptico: lo que sirve en interiores), 'warn' (GPS:
-    adentro deriva y el plano sale torcido) o 'bad' (sin fuente: navegación a
-    ciegas por inercia).
+    'ok' (visión o flujo óptico: lo que sirve en interiores), 'warn' (usa GPS,
+    solo o mezclado: adentro salta y tuerce el plano, y con nav.indoor la
+    misión no despega) o 'bad' (sin fuente: navegación a ciegas por inercia).
     """
     used = []
     if flags.get('cs_ev_pos') or flags.get('cs_ev_vel'):
@@ -190,10 +190,10 @@ def position_source(flags):
         return 'posición: todavía ninguna (en tierra)', 'warn'
     if not used or flags.get('cs_inertial_dead_reckoning'):
         return 'posición: NINGUNA (a ciegas)', 'bad'
-    level = 'warn' if used == ['GPS'] else 'ok'
+    level = 'warn' if 'GPS' in used else 'ok'
     text = 'posición: ' + ' + '.join(used)
     if level == 'warn':
-        text += ' (adentro deriva)'
+        text += ' (adentro deriva: la misión no despega)'
     return text, level
 
 

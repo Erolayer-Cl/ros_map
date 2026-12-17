@@ -121,6 +121,9 @@ PX4['VehicleStatus'] = msg_class('VehicleStatus', {'timestamp': i0, 'arming_stat
                                  {'ARMING_STATE_DISARMED': 1, 'ARMING_STATE_ARMED': 2,
                                   'NAVIGATION_STATE_AUTO_LOITER': 4, 'NAVIGATION_STATE_OFFBOARD': 14,
                                   'NAVIGATION_STATE_AUTO_LAND': 18})
+PX4['EstimatorStatusFlags'] = msg_class('EstimatorStatusFlags', {
+    'timestamp': i0, 'cs_ev_pos': b0, 'cs_ev_vel': b0, 'cs_opt_flow': b0, 'cs_gnss_pos': b0,
+    'cs_gnss_vel': b0, 'cs_gps': b0, 'cs_inertial_dead_reckoning': b0, 'cs_in_air': b0})
 PX4['VehicleAttitude'] = msg_class('VehicleAttitude', {'timestamp': i0, 'q': lambda: [1.0, 0.0, 0.0, 0.0]})
 PX4['VehicleOdometry'] = msg_class('VehicleOdometry', {
     'timestamp': i0, 'pose_frame': i0, 'position': lambda: [0.0] * 3, 'q': lambda: [1.0, 0, 0, 0],

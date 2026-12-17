@@ -25,6 +25,7 @@ DEFAULTS = {
         'volver_al_inicio': True,
         'techo': 0.0,                     # m desde el piso; 0 = no se sabe
         'mapa_previo': '',                # mapa guardado a cargar al arrancar ('' = ninguno)
+        'cerrado': True,                  # sitio cerrado: no se vuela con GPS (nav.indoor)
     },
     'seguridad': {
         'radio_dron': 0.45,
@@ -170,7 +171,7 @@ def problems(cfg):
     elif ceiling > 0.0 and _number(s.get('altura')) and s['altura'] + CEILING_CLEARANCE > ceiling:
         out.append(f"sala.altura: {s['altura']} m con techo a {ceiling} m deja menos de "
                    f'{CEILING_CLEARANCE} m: bajar la altura a {ceiling - CEILING_CLEARANCE:.1f} m o menos')
-    for name in ('sala.volver_al_inicio', 'panel.https', 'simulacion.ventana',
+    for name in ('sala.volver_al_inicio', 'sala.cerrado', 'panel.https', 'simulacion.ventana',
                  'simulacion.arranque_automatico'):
         section, key = name.split('.')
         if not isinstance(cfg[section].get(key), bool):
@@ -258,6 +259,7 @@ def mission_params(cfg, area=None):
         'cruise_speed': float(s['velocidad']),
         'map_mission.max_duration': float(s['duracion_max']),
         'map_mission.return_home': bool(s['volver_al_inicio']),
+        'nav.indoor': bool(s['cerrado']),
     }
     if s['techo'] > 0.0:
         # La misión nunca sube más que esto (ni al escanear ni al esquivar).

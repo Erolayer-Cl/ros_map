@@ -102,6 +102,69 @@ class MissionInputsTest(unittest.TestCase):
         core.position_error = 5.0
         self.assertFalse(core._position_imprecise())
 
+    # --- sitio cerrado (nav.indoor): el GPS no sirve adentro ---
+
+    def _ready_core(self, **params):
+        """Misión en tierra con posición y obstáculos, lista para empezar."""
+        values = dict(DEFAULTS, **params)
+        core = MissionCore(param=values.get)
+        core.update_vehicle((0.0, 0.0, 0.0), (0, 0, 0), 0.0, stamp=0.0)
+        core.update_sectors(np.full(72, 10.0), 0.0, range_max=20.0)
+        return core
+
+    def test_indoor_gps_does_not_take_off(self):
+        """Mapeo, ruta y waypoints se rechazan si el EKF usa GPS (solo o mezclado)."""
+        for flags in ({'cs_gnss_pos': True}, {'cs_gps': True, 'cs_opt_flow': True}):
+            core = self._ready_core()
+            core.update_position_source(flags)
+            for start in (core.start_mapping, core.start_waypoints):
+                ok, why = start(0.0)
+                self.assertFalse(ok, flags)
+                self.assertIn('GPS', why)
+            self.assertEqual(core.state, State.IDLE)
+
+    def test_indoor_sources_that_do_take_off(self):
+        """Visión, flujo óptico o nada todavía en tierra (el flujo entra al
+        despegar) se aceptan; sin banderas (sin PX4) no se juzga."""
+        for flags in ({'cs_ev_pos': True}, {'cs_opt_flow': True}, {}, None):
+            core = self._ready_core()
+            if flags is not None:
+                core.update_position_source(flags)
+            ok, why = core.start_waypoints(0.0)
+            self.assertTrue(ok, f'{flags}: {why}')
+
+    def test_gps_allowed_when_not_indoor(self):
+        core = self._ready_core(**{'nav.indoor': False})
+        core.update_position_source({'cs_gnss_pos': True})
+        ok, why = core.start_waypoints(0.0)
+        self.assertTrue(ok, why)
+
+    def test_indoor_loss_of_local_position_lands(self):
+        """En vuelo se pierde el flujo y queda sólo GPS: frenar y aterrizar."""
+        def feed(core, i, t, pos):
+            normal(core, i, t, pos)
+            core.update_position_source({'cs_gnss_pos': True} if i >= 200
+                                        else {'cs_opt_flow': True})
+        core, bad = fly(feed, steps=400)
+        self.assertEqual(bad, [])
+        self.assertIn(core.state, (State.LAND, State.DONE))
+
+    def test_indoor_dead_reckoning_is_loss_but_not_in_takeoff(self):
+        core = MissionCore()
+        core.update_position_source({'cs_opt_flow': True, 'cs_inertial_dead_reckoning': True})
+        core.state = State.NAVIGATE
+        self.assertTrue(core._indoor_position_lost())
+        core.state = State.TAKEOFF
+        self.assertFalse(core._indoor_position_lost())
+        core.update_position_source({'cs_opt_flow': True})
+        core.state = State.NAVIGATE
+        self.assertFalse(core._indoor_position_lost())
+
+    def test_indoor_param_must_be_bool(self):
+        values = dict(DEFAULTS, **{'nav.indoor': 'si'})
+        errors, _ = validate_params(values.get)
+        self.assertTrue(any('nav.indoor' in e for e in errors), errors)
+
     def test_empty_or_tiny_sector_arrays_are_ignored(self):
         def feed(core, i, t, pos):
             core.update_vehicle(tuple(pos), (0, 0, 0), 0.0, stamp=t)

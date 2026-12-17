@@ -151,6 +151,18 @@ corridas. Según el lugar:
 | Interior grande / sin textura | LIO con el mismo Mid-360 (FAST-LIO2) | Publicar la odometría en `/fmu/in/vehicle_visual_odometry` (`EKF2_EV_CTRL`). |
 | Unreal (Cosys-AirSim) | GPS simulado | Ya viene en `settings.json`. |
 
+**Volar aunque el GPS no tenga señal ("por si acaso").** La misión nunca pide
+GPS: sólo pide posición local válida de PX4. Para que el dron vuele con GPS o
+sin él, hay que dejar las dos fuentes activas en el EKF:
+- `EKF2_GPS_CTRL` = 7, `EKF2_OF_CTRL` = 1 y `EKF2_RNG_CTRL` = 1;
+- `COM_ARM_WO_GPS` = 1 (arma sin fix; es el default en v1.17).
+
+Con señal, PX4 usa GPS + flujo; sin señal, sigue sólo con el flujo. Con
+`sala.cerrado: true` (sala.yaml) la misión además no despega si el EKF llegó a
+usar GPS adentro (un fix débil cerca de una ventana salta metros). Sin señal
+no hay problema: es justo lo esperado. Si no queda ninguna fuente (ni GPS ni
+flujo), la misión no despega, y en vuelo frena y aterriza.
+
 ---
 
 ## 5. Cómo se conecta cada sensor a este repo
