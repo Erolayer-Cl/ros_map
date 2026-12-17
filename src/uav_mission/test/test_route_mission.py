@@ -197,6 +197,20 @@ class RouteMissionTest(unittest.TestCase):
         self.assertEqual(core._goal_kind, 'punto 0')
         self.assertAlmostEqual(core._goal[0], -3.0)          # marco del mapa, no relativo
 
+    def test_mapa_ya_confirmado_no_vuelve_a_girar(self):
+        core, vehicle = self.ready()
+        core._confirmed_prior = core._prior_key()
+        ok, msg = core.request_route([(-3.0, -3.0)], 0.1, planner())
+        self.assertTrue(ok, msg)
+        states, t = set(), 0.1
+        while t < 30.0 and core.state != State.NAVIGATE:
+            t += 0.05
+            vehicle.tick(t)
+            states.add(core.state)
+        self.assertEqual(core.state, State.NAVIGATE)
+        self.assertNotIn(State.SCAN, states)
+        self.assertEqual(core._goal_kind, 'punto 0')
+
     def test_mapa_que_no_coincide_aterriza(self):
         cases = {'corrido': dict(ALIGNED, offset_m=1.2),
                  'girado': dict(ALIGNED, offset_yaw_deg=-9.0),

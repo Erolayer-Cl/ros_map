@@ -1277,8 +1277,15 @@ class MissionCore:
             self._mission_flow_start(now)
 
     def _mission_flow_start(self, now):
-        # La ruta siempre gira: es lo que le da al chequeo del ancla una vista
-        # de toda la sala para comparar con el mapa.
+        # La ruta gira: es lo que le da al chequeo del ancla una vista de toda
+        # la sala para comparar con el mapa. Salvo que esta misma carga del
+        # mapa ya se haya confirmado en un vuelo anterior: el marco del EKF es
+        # el mismo y el giro sólo demoraba (el usuario lo veía "re-escanear").
+        if self.mission == MissionType.ROUTE and self._confirmed_prior == self._prior_key():
+            self._route_checked = True
+            self.log('info', 'mapa ya confirmado en un vuelo anterior: sin giro de 360°')
+            self._next_goal(now)
+            return
         if self.mission == MissionType.ROUTE or (
                 self.mission == MissionType.MAPPING and self.p('map_mission.spin_at_start')):
             self._start_scan(now)

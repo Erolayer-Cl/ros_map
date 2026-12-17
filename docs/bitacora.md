@@ -543,3 +543,7 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   mapa ya confirmado en vuelo (misma carga: nombre + ancla) no lo pide más.
   El giro con chequeo de concordancia se sigue haciendo en cada vuelo
   (`mission_core._confirmed_prior`).
+- **Y además:** con esa misma carga ya confirmada, la ruta tampoco repite el
+  giro de 360° del despegue: sale directo al primer punto. El usuario lo veía
+  "re-escanear" en cada vuelo. El primer vuelo con un mapa recién cargado
+  sigue girando.
