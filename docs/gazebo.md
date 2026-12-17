@@ -31,7 +31,7 @@ sudo apt update && sudo apt install gz-harmonic
 sudo apt install ros-humble-ros-gzharmonic-bridge      # Jazzy: ros-jazzy-ros-gz-bridge
 ```
 
-PX4 y el agente, como para Unreal (`./setup_workspace.sh` los clona en
+PX4 y el agente, como para Unreal (`scripts/setup_workspace.sh` los clona en
 `<UAV_lab>/dependencias/`):
 
 ```bash
@@ -50,8 +50,8 @@ cd ~/Workspace/UAV_lab/Code/ros_map && colcon build && source install/setup.bash
 ## 2. Correr
 
 ```bash
-./launch_sim_gazebo.sh                          # casa cerrada, dron con lidar 3D
-./sala.sh sitl     # o directamente este script; abrir https://localhost:8443/ -> "Mapear sala"
+scripts/launch_sim_gazebo.sh                          # casa cerrada, dron con lidar 3D
+rmap sim     # o directamente este script; abrir https://localhost:8443/ -> "Mapear sala"
 ```
 
 | Variable | Valor por defecto | Para qué |
@@ -98,7 +98,7 @@ el muro oeste en el norte. El dron despega adentro (cruz roja del panel), gira
 En la simulación offline (misma geometría): `DONE` en ~40 s, 31 m recorridos,
 6 paredes planas + 1 irregular + 2 obstáculos, 83 % del área, distancia
 mínima a un obstáculo 0.82 m. Está en las pruebas de lazo cerrado
-(`./run_tests.sh`).
+(`rmap test`).
 
 **Vuelo completo en Gazebo** (Harmonic 8.10 + PX4 v1.17 SITL + agente
 uXRCE-DDS + los nodos en Jazzy, `SENSOR=lidar`, `POSICION=vision`, orden
@@ -116,7 +116,7 @@ perímetro, y los escombros) y los 2 obstáculos.
 
 ### Casa amueblada (`16_casa_obstaculos`)
 
-`ESCENARIO=16_casa_obstaculos ./launch_sim_gazebo.sh`: la misma casa con
+`ESCENARIO=16_casa_obstaculos scripts/launch_sim_gazebo.sh`: la misma casa con
 mesa baja (0.8 m, por debajo del vuelo), estante, barril, columna fina, cajas
 apiladas, dos columnas, escombros, un muro en L y una pila de cajas. Hay pasos
 de sólo 1.4 m entre muebles.
@@ -249,7 +249,7 @@ antes de comprar. Modelo `x500_ideal` (`src/uav_sim/gazebo/models/`):
   ciegas)" en rojo si la pierde en vuelo; "GPS (adentro deriva)" en amarillo.
 
 Resultados (2026-12, Jazzy + Gazebo Harmonic con render por software, PX4
-v1.17, `./sala.sh sitl` sin tocar nada más que el escenario):
+v1.17, `rmap sim` sin tocar nada más que el escenario):
 
 | Caso | Dron / posición | Fin | Área | Planas / irreg. / obstáculos | Recorrido | Error al volver |
 |---|---|---|---|---|---|---|
@@ -313,6 +313,23 @@ ambientes de más de 4 m (12–27 %); con el TF-Luna (≈ USD 25) llega a ~64 % 
 el mismo tiempo, casi 3 veces más. Sigue siendo lento y en las dos variantes
 la vuelta al despegue falla por "sin progreso": queda para la fase D (la
 cámara de profundidad del dron `ideal` llega a 84 %, §5.1).
+
+### 5.3 El dron del laboratorio (extra aparte)
+
+El dron que armamos en el lab (6 kg, hélices de 17") vive en
+`extras/dron_lab/` y no cambia la simulación de siempre: `extras/dron_lab/sim.sh`
+corre `rmap sim` con su modelo, y `extras/dron_lab/ver_modelo.sh` lo muestra
+solo. Ver `extras/dron_lab/README.md`.
+
+Para eso, `scripts/launch_sim_gazebo.sh` acepta un dron de afuera con los
+sensores de `SENSOR`:
+
+| Variable | Qué hace |
+|---|---|
+| `EXTRA_DIR` | carpeta con `models/<modelo>/` (se agrega a `GZ_SIM_RESOURCE_PATH`) y `airframes/` (se copia a la build de PX4) |
+| `EXTRA_MODEL` | modelo de Gazebo, en vez del x500 que corresponde al `SENSOR` |
+| `EXTRA_AIRFRAME` | número de airframe de PX4 |
+| `EXTRA_MAPPER` | YAML del mapper con el montaje de sus sensores (`gazebo.launch.py mapper_extra:=`, va al final) |
 
 ## 6. Panel de control HTTP (`uav_dashboard`)
 

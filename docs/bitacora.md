@@ -32,7 +32,7 @@ paredes planas/irregulares), `uav_mission` (despegue, evasión VFH+, A*,
 exploración y misión de mapeo) y `uav_sim` (simulador sin ROS y escenarios).
 
 **Por qué así:** toda la lógica es Python puro y los nodos ROS sólo traducen
-mensajes. Así se prueba todo en segundos sin ROS ni PX4 (`./run_tests.sh rapido`)
+mensajes. Así se prueba todo en segundos sin ROS ni PX4 (`rmap test quick`)
 y el mismo código corre en el simulador y en el dron.
 
 **Dónde:** `docs/arquitectura.md`.
@@ -68,10 +68,10 @@ web (`uav_dashboard`) con el mapa y botones.
 
 **Dónde:** `docs/gazebo.md`.
 
-## 5. Uso simple: `config/sala.yaml` + `./sala.sh`
+## 5. Uso simple: `config/sala.yaml` + `rmap`
 
 **Qué:** un solo archivo de configuración y un solo comando
-(`./sala.sh sitl|falso|dron|parar|revisar`).
+(`rmap sim|falso|dron|parar|revisar`).
 
 **Por qué:** antes había que conocer decenas de parámetros y launch files.
 
@@ -117,11 +117,11 @@ puede tardar 10 s, así que "90 intentos" eran 15 minutos.
 
 ## 9. Fase D — pruebas físicas por etapas (en curso)
 
-**Qué:** `./sala.sh hitl <etapa>` para probar el dron real de a poco:
+**Qué:** `rmap hitl <etapa>` para probar el dron real de a poco:
 `banco` → `a_mano` → `manual` → `hover` → `obstaculo` → `sala`. Cada etapa
 revisa el dron antes (posición, RC, batería, enlace, sensores), limita lo que
 la misión puede hacer y graba todo en `~/ros_map_pruebas/<fecha>_<etapa>/`.
-`./sala.sh repetir <carpeta>` vuelve a pasar la grabación por el mapper.
+`rmap replay <carpeta>` vuelve a pasar la grabación por el mapper.
 
 **Por qué:** el primer vuelo real no puede ser "mapear la sala". Si algo falla
 (montaje de la cámara al revés, posición que deriva), tiene que verse en el
@@ -139,7 +139,7 @@ arreglar el código en la compu y reprobar con los mismos datos.
   (por defecto van a 15 m) en el dron real era un riesgo.
 - Panel: botón "Empezar prueba", visible sólo en una etapa.
 - `dron.launch.py`: argumentos `etapa`, `repetir`, `perfil`, `simulado`.
-- Ensayo en la compu: `STACK=0 ./launch_sim_gazebo.sh` + `PX4_SITL=1 ./sala.sh hitl`.
+- Ensayo en la compu: `STACK=0 scripts/launch_sim_gazebo.sh` + `PX4_SITL=1 rmap hitl`.
 
 **Por qué el chequeo acepta "sin posición" en tierra:** con flujo óptico PX4
 recién fusiona al despegar. Si se exigiera posición en tierra, `hover` nunca
@@ -150,7 +150,7 @@ arrancaría con el dron real. Si en el aire no aparece, la misión aterriza sola
   cambiaba de severidad en el mismo renglón y rclpy lanzaba ValueError. El
   panel mostraba "error interno" en vez del motivo. Ahora `qa/nodos/run_inject.py`
   lo prueba (falla con el código viejo).
-- `sala.sh dron`: guardaba el PID de `tee`, no el de `ros2 launch`, así que
+- `rmap drone`: guardaba el PID de `tee`, no el de `ros2 launch`, así que
   "cerrar" no le llegaba a la misión. Ahora usa `> >(tee ...)`.
 - El parámetro `duration:=5` (entero) era rechazado por ROS: ahora acepta los dos.
 
@@ -182,7 +182,7 @@ sí (QA 9h, despeje 1.03 m).
 1. **TF-Luna obligatorio con la estéreo.** `config/sala.yaml` tiene
    `dron.telemetro: tfluna | ninguno`. Con `estereo` + `ninguno` la misión del
    dron real no despega (`sala.autonomous_flight_problems`, revisado en
-   `sala.sh dron`, en `sala.sh hitl` para las etapas que vuelan solas y en
+   `rmap drone`, en `rmap hitl` para las etapas que vuelan solas y en
    `dron.launch.py`). Perfil nuevo `mapper_tfluna.yaml` (`/tfluna/range`,
    libre sin eco hasta 2.5 m). El chequeo previo exige que el TF-Luna publique.
 2. **Aviso de cámara ciega**: si el TF-Luna ve algo a menos de 4 m y la
@@ -252,7 +252,7 @@ despegue (antes 14–64 % y aterrizaba lejos).
 **Qué se revisó:** los commits `e29b808` y `b13e5d5` (detalle y mediciones en
 [optimizacion-2026-12.md](optimizacion-2026-12.md)): Gazebo en la GPU en WSL2,
 cámaras de la estéreo a 5 Hz, `guard.lane()`/`spin_lanes()` en vez de
-`MultiThreadedExecutor`, panel sin `vehicle_attitude`, `stop_sim.sh` que cierra
+`MultiThreadedExecutor`, panel sin `vehicle_attitude`, `scripts/stop_sim.sh` que cierra
 un `mission_node` colgado. Están bien: pruebas OK y, con ROS 2 real (Jazzy),
 los carriles aparecen como nodos (`mission_node_control`, `_plan`,
 `mapper_node_pesado`, `_sensores`), los servicios responden y la misión vuela.
@@ -288,7 +288,7 @@ en `guard.lane` y CLAUDE.md); espacio en `stereo_node`.
    < 0.6, corrimiento > 0.5 m o > 5°). Reglas en `validate_params`.
 5. **Panel**: lista de mapas, "Cargar mapa", clic para marcar puntos,
    "Revisar ruta" (dibuja el camino A*) y "Volar ruta". POST con JSON validado.
-6. `sala.sh`: `mapear` (siempre despega y mapea), `mapas` (lista) y `ruta <mapa>`
+6. `rmap`: `mapear` (siempre despega y mapea), `mapas` (lista) y `ruta <mapa>`
    (arranca con el mapa cargado y el dron esperando); no tocan `config/sala.yaml`.
    Dos mapas de prueba en `~/ros_map_mapas` (casa 15 y casa 16, dron lidar, 86 %).
 7. Escenario `18_casa_obstaculos_movidos` (16 con una caja en el camino) y su
@@ -308,7 +308,7 @@ está sin chocar y siga una ruta. Ubicación elegida: mismo despegue y rumbo
 - `/map/load` vacío (descargar) en el aire borraba el mapa: ahora sólo en tierra.
 
 **Resultado:** unitarias 94 + 109 + 13 OK; robustez OK (con basura en los
-servicios nuevos); `./run_tests.sh` completo: 32 OK (R1–R4 incluidas); QA
+servicios nuevos); `rmap test` completo: 32 OK (R1–R4 incluidas); QA
 65/72, 0 choques (igual que antes); `colcon build` OK en Jazzy. ROS real
 (`fake_sim`): ruta completa, DONE. **Gazebo + PX4 SITL** (dron lidar, casa 16,
 PX4 reiniciado entre mapeo y vuelo): mapa cargado con 99.6 % de concordancia,
@@ -321,3 +321,120 @@ la ruta. Falta: la misma prueba con la estéreo.
 `uav_map_msgs/{msg/PriorMapStatus.msg,srv/LoadMap.srv,srv/SetRoute.srv}`,
 `uav_dashboard/{dashboard_core,dashboard_node}.py` + `web/index.html`,
 `uav_sim/closed_loop.py`, `qa/nodos/{fakeros,run_inject}.py`, docs/mapa-y-ruta.md.
+
+## 15. Revisión de los cálculos de distancia (estéreo + TF-Luna, mismos sensores)
+
+**Qué:** se revisaron a mano la geometría (cuaterniones, montajes FLU/óptico →
+FRD), z = fB/d, el frenado `v·t + v²/2a` y su inversa, el agrandado del VFH,
+el corredor de avance y el trazado de rayos en la grilla: están bien. Se
+arregló lo que fallaba en la estéreo y en el dron real, sin cambiar sensores:
+1. `stereo_node` descarta pares con desfase > 0.25 px/(f·|ω|) (giro de
+   `/fmu/out/vehicle_odometry`) y lo avisa en el log (`stereo.max_pair_skew`).
+2. `stereo_node` rellena las imágenes a la izquierda antes de SGBM
+   (`pad_left`/`crop_left`/`drop_padded_matches`): la franja de 96 columnas
+   (≈ 9° a la izquierda) vuelve a dar puntos para z > 1 m.
+3. `mapper_imx219_stereo.yaml`: `sensor_timeout` 0.6 (como en Gazebo) y la
+   cámara izquierda en y = −0.03.
+4. Driver `tfluna_node` (+ `tfluna.py`, puro) para la Jetson, lanzado por
+   `dron.launch.py`; `dron.puerto_telemetro` en `sala.yaml`.
+5. TF-Luna simulado con σ 3 cm (hoja de datos: ±6 cm).
+6. `MapperConfig.px4_obstacle_output`: con salida a PX4, `sector_bins` = 72.
+
+**Por qué:** con 0.8 rad/s y 5 ms de desfase entre cámaras el error es ~1 m a
+4 m, y Gazebo no lo muestra. La franja izquierda sin puntos se marcaba como
+vista y libre. `mapper_tfluna.yaml` esperaba `/tfluna/range` pero nada lo
+publicaba.
+
+**Pendiente (no hecho):** planitud sólo con puntos a < 3 m para la estéreo
+(σz a 4 m = 15 cm > `flat_max_rms` 0.10); rumbo real del punto más cercano
+por sector (error lateral 0.044·d); medir en el banco si el mapper aguanta
+el TF-Luna a 100 Hz.
+
+**Resultado:** unitarias 104 + 110 + 13 OK; robustez OK; `TODOS=1`: 41/42,
+falla `18_casa_obstaculos_movidos` (choque, 0.41 m), que falla igual en el
+commit anterior sin estos cambios.
+
+**Dónde:** `uav_wall_mapping/{stereo,stereo_node,tfluna,tfluna_node,mapper_core,mapper_node,sectors}.py`,
+`config/mapper_imx219_stereo.yaml`, `uav_sim/gazebo/models/x500_{estereo,ideal}/model.sdf`,
+`uav_sim/launch/dron.launch.py`, `uav_mission/sala.py`, `config/sala.yaml`,
+docs/sensores.md §5.1–5.2.
+
+## 16. Carpetas ordenadas y comando `rmap`
+
+**Qué:** `sala.sh` pasa a llamarse **`rmap`** (Room MAPper) y es el único
+comando en la raíz. Los demás scripts (`launch_sim_gazebo`, `launch_fake_sim`,
+`stop_sim`, `run_tests`, `setup_workspace`) van a `scripts/`. Comandos nuevos:
+`rmap view [mapa] [png|svg]` (abre la imagen del último mapa o de uno),
+`rmap open`, `rmap build`, `rmap test [quick|robust|all]`,
+`rmap install` (enlace en ~/.local/bin + autocompletado con Tab) y
+`rmap help`. Índice de documentos en `docs/README.md`; árbol nuevo en el README.
+
+**Por qué:** el usuario pidió ordenar las carpetas y tener comandos fáciles
+para usarlo (por ejemplo ver los mapas) con un nombre corto.
+
+**Decisión:** los documentos de `docs/` NO se movieron a subcarpetas: el código
+los cita por ruta en 35 lugares y los enlaces relativos entre ellos se
+rompían. Se agregó el índice en su lugar. Todas las menciones a `./sala.sh`,
+`run_tests.sh` y los scripts movidos (código, panel, mensajes de `hitl.py`,
+docs) se actualizaron a `rmap …` y `scripts/…`.
+
+**Dónde:** `rmap`, `scripts/`, README.md, docs/README.md, CLAUDE.md.
+
+**Actualización (mismo día):** a pedido del usuario, los subcomandos pasan al
+inglés (más cortos y habituales en una CLI): `sim`, `map`, `route`, `fake`,
+`scenarios`, `stop`, `maps`, `view`, `open`, `drone`, `hitl`, `replay`,
+`check`, `build`, `test [quick|robust|all]`, `cert`, `install`, `help`. Los
+nombres en español (y `sitl`/`gazebo`) siguen andando como alias ocultos
+(`ALIAS` y `TEST_ALIAS` en `rmap`): no salen en la ayuda ni en el
+autocompletado. La ayuda, los mensajes, `sala.yaml` y las etapas de `hitl`
+quedan en español.
+
+## 17. Modelo de Gazebo del dron del laboratorio (`dron_lab`)
+
+**Qué:** el dron que armamos (quad X de 6 kg, motores de 4 kg de empuje,
+hélices de 17", tren de patines, estéreo IMX219-83 al frente) está en Gazebo:
+`rmap sim` con `simulacion.dron: lab` o `lab_tfluna` (`SENSOR=lab_tfluna` en
+`scripts/launch_sim_gazebo.sh`). El modelo sale de una ficha de medidas
+(`src/uav_sim/drones/dron_lab.yaml`) con `python3 -m uav_sim.drone_model`, que
+genera el `.sdf`, el airframe de PX4 (4050) y el montaje de sensores del
+mapper (`mapper_gazebo_lab.yaml`).
+
+**Por qué:** el usuario quería ver el dron del lab en Gazebo (pasó fotos, la masa
+y el empuje). Escrito a mano, la inercia, los parámetros de PX4 y el montaje
+del mapper se desincronizan al cambiar una medida; con la ficha, una sola
+fuente y `test_drone_model.py` exige que lo generado esté al día.
+
+**Decisiones:** origen del modelo en el piso (PX4 lo hace aparecer en z = 0; con
+el base_link ahí arrancaba enterrado) y `EKF2_EV_POS_Z` = altura del
+base_link. Airframe con número propio: al cambiar de dron PX4 resetea los
+parámetros y no arrastra los del x500 (`parameters.bson`). Ganancias del x500
+sin tocar (autoridad parecida). Medidas estimadas de las fotos, marcadas MEDIR.
+ROS rechaza una lista de parámetros que mezcla `0` y `0.17`: el generador
+escribe siempre decimales (`ros_doubles`). Los datos de `setup.py` se copian
+aunque se compile con `--symlink-install`: después de regenerar hay que
+correr `rmap build`.
+
+**Resultado:** caso 15 con `lab_tfluna`: 89 % completo en ~210 s, sin choques. La
+vuelta al despegue falla como con `x500_estereo`. El tamaño real (radio
+~0.67 m) no se probó todavía: `sala.yaml` sigue en 0.45.
+
+**Dónde:** `uav_sim/drone_model.py`, `drones/dron_lab.yaml`,
+`gazebo/models/dron_lab/`, `gazebo/airframes/`, `test_drone_model.py`,
+`sala.py` (`SIM_FLOW`, perfiles `lab*`), `gazebo.launch.py` (`_flow_sensors`),
+`scripts/launch_sim_gazebo.sh`, docs/gazebo.md §5.3.
+
+**Cambio (2026-12-17): el dron del lab pasa a `extras/dron_lab/`.**
+- **Qué:** la ficha, el generador, la prueba, el modelo, el airframe y el
+  montaje del mapper se mudaron a `extras/dron_lab/`, junto con dos scripts:
+  `sim.sh` (corre `rmap sim`/`map` con este dron) y `ver_modelo.sh` (lo
+  muestra solo en Gazebo, sin PX4). Salieron del stack los perfiles
+  `lab`/`lab_tfluna` (`sala.py`, `gazebo.launch.py`, `setup.py`, `sala.yaml`) y
+  `rmap model`. Quedan variables genéricas para un dron de afuera: `EXTRA_DIR`,
+  `EXTRA_MODEL`, `EXTRA_AIRFRAME` y `EXTRA_MAPPER` en
+  `scripts/launch_sim_gazebo.sh`, y `mapper_extra:=` en `gazebo.launch.py`.
+  `sim.sh` usa una copia de `sala.yaml` con `actual_tfluna`, visión y el
+  `radio_dron` de la ficha (0.67).
+- **Por qué:** pedido del usuario: la simulación de siempre (x500) queda como
+  estaba y el dron del lab es aparte.
+- **Ojo:** editar `rmap` desde Windows le saca el bit de ejecución
+  (`chmod +x rmap`).

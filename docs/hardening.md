@@ -69,7 +69,7 @@ formada, tasas <= 0, etc. La misión, sin sectores, no despega
 ## 4. Cómo correrlo
 
 ```sh
-./run_tests.sh robustez                      # fuzzer + inyección en vuelo (~10 s)
+rmap test robust                      # fuzzer + inyección en vuelo (~10 s)
 python3 qa/nodos/run_inject.py 05_trampa_U 300 8   # escenario, s, basura por segundo
 python3 qa/nodos/run_nodes.py 06_habitacion        # los 3 nodos sin basura
 ```

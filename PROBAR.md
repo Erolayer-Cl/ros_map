@@ -9,7 +9,7 @@ Ubuntu 22.04 + ROS 2 Humble. Gazebo Harmonic, PX4 y el agente: ver
 [docs/gazebo.md](docs/gazebo.md) §1 (son 6 comandos). Después:
 
 ```bash
-./setup_workspace.sh                      # clona PX4 v1.17 y el agente uXRCE-DDS
+scripts/setup_workspace.sh                      # clona PX4 v1.17 y el agente uXRCE-DDS
 sudo apt install python3-opencv           # la estéreo simulada
 colcon build --symlink-install
 ```
@@ -17,7 +17,7 @@ colcon build --symlink-install
 ## 2. Volar
 
 ```bash
-./sala.sh sitl
+rmap sim
 ```
 
 Abrí el panel en el navegador: **https://localhost:8443/** (la 1.a vez:
@@ -27,15 +27,15 @@ Tiene que pasar, en ~10 min:
 despega → gira 360° → recorre la casa → vuelve a la cruz roja → aterriza (`DONE`).
 En el mapa: paredes azules (planas), naranjas (irregulares), magenta (obstáculos).
 
-Cortar: **Ctrl-C** (aterriza primero) o `./sala.sh parar`.
+Cortar: **Ctrl-C** (aterriza primero) o `rmap stop`.
 
 ## 2b. Pipeline: mapear → guardar → volar una ruta marcada en el panel
 
 ```
-1. ./sala.sh mapear        el dron despega, mapea solo, vuelve y aterriza
+1. rmap map        el dron despega, mapea solo, vuelve y aterriza
         │                  → guarda el mapa en ~/ros_map_mapas/mapa_<fecha>_*  (incluye _grid.npz)
-2. ./sala.sh mapas         lista los mapas guardados
-3. ./sala.sh ruta <mapa>   arranca de nuevo, el mapa YA cargado, el dron en tierra
+2. rmap maps         lista los mapas guardados
+3. rmap route <mapa>   arranca de nuevo, el mapa YA cargado, el dron en tierra
         │                  (mismo despegue y rumbo que al mapear: en simulación es automático)
 4. Panel https://localhost:8443/ → "Mapa guardado y ruta":
         Marcar puntos (clic en el plano) → Revisar ruta → Volar ruta
@@ -46,26 +46,30 @@ Comandos (desde `~/Workspace/UAV_lab/Code/ros_map`, en Ubuntu/WSL):
 
 ```bash
 export ROS_SETUP=/opt/ros/jazzy/setup.bash   # Jazzy; con Humble no hace falta
-./sala.sh parar                              # limpiar corridas viejas
+rmap stop                              # limpiar corridas viejas
 
-./sala.sh mapear                             # 1. mapea con lo que diga config/sala.yaml (~2-10 min)
-./sala.sh parar
-./sala.sh mapas                              # 2. anotar el nombre
+rmap scenarios                         # casas/salas que se pueden abrir en Gazebo
+rmap map 16_casa_obstaculos          # 1. abre ESA casa en Gazebo, la mapea (~2-10 min) y guarda
+                                             #    ~/ros_map_mapas/16_casa_obstaculos_<fecha>_*  (sin nombre: usa sala.yaml)
+rmap stop
+rmap maps                              # 2. anotar el nombre
 
-./sala.sh ruta mapa_20261215_145914          # 3. casa 15 (vacía)  -> panel, marcar y volar
-./sala.sh parar                              #    (siempre parar antes de otra corrida: PX4 guarda estado)
-./sala.sh ruta mapa_20261215_144622          #    casa 16 (amueblada)
+rmap route 16_casa_obstaculos_<fecha>     # 3. vuela una ruta sobre ese mapa (la casa se toma de sala.yaml;
+                                             #    para otra: rmap route <mapa> <escenario>)
+rmap route mapa_20261215_145914          #    ej.: casa 15 (vacía)  -> panel, marcar y volar
+rmap stop                              #    (siempre parar antes de otra corrida: PX4 guarda estado)
+rmap route mapa_20261215_144622          #    casa 16 (amueblada)
 ```
 
 Ya hay dos mapas hechos con el dron `lidar` (cobertura 86 %):
 `mapa_20261215_145914` = casa 15 vacía, `mapa_20261215_144622` = casa 16 amueblada.
 Para hacer uno con otro escenario o dron, editar `simulacion.escenario` /
-`simulacion.dron` en `config/sala.yaml` y correr `./sala.sh mapear`. Ojo: con el
+`simulacion.dron` en `config/sala.yaml` y correr `rmap map`. Ojo: con el
 dron de hoy (`actual_tfluna`, estéreo) la cobertura es menor y el mapa tiene huecos;
 en una ruta el dron no entra a lo que no está mapeado (la validación lo rechaza).
 
 En el panel:
-1. Elegir el mapa en la lista y **Cargar mapa** (ya viene cargado con `./sala.sh ruta`; sirve para cambiar).
+1. Elegir el mapa en la lista y **Cargar mapa** (ya viene cargado con `rmap route`; sirve para cambiar).
 2. **Marcar puntos**: cada clic agrega un punto (arrastrar mueve la vista). Probar con
    unos 3-4 puntos dentro de la casa, p. ej. cerca de (4.5, 1), (11.5, 0.5), (13, -3).
 3. **Revisar ruta**: dibuja el camino A* o dice qué punto falla (pared, sin mapear, pegado a un obstáculo...).
@@ -81,12 +85,12 @@ ros2 service call /mission/route uav_map_msgs/srv/SetRoute \
 ros2 topic echo --once /map/prior          # concordancia del mapa con lo que ve el dron
 ```
 
-Pruebas sin Gazebo (segundos): `./run_tests.sh rapido` y
+Pruebas sin Gazebo (segundos): `rmap test quick` y
 `PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m unittest src/uav_sim/test/test_route.py`.
 
 Tiene que pasar: concordancia ≈ 100 % ("mapa confirmado") y `DONE` al final. Para
 ver la protección: mover el dron del despegue (en Gazebo,
-`PX4_GZ_MODEL_POSE="0.8,0,0,0,0,1.5708" ./sala.sh ruta <mapa>`): el dron gira,
+`PX4_GZ_MODEL_POSE="0.8,0,0,0,0,1.5708" rmap route <mapa>`): el dron gira,
 dice "el mapa no coincide" y aterriza sin recorrer la ruta.
 Detalle y límites: [docs/mapa-y-ruta.md](docs/mapa-y-ruta.md).
 
@@ -104,7 +108,7 @@ Detalle y límites: [docs/mapa-y-ruta.md](docs/mapa-y-ruta.md).
 ## Si algo falla
 
 - Logs: `/tmp/ros_map_gazebo/` (`ros.log` = misión y mapper, `px4.log`).
-- Revisar la config sin volar: `./sala.sh revisar`.
+- Revisar la config sin volar: `rmap check`.
 - Va lento: en la consola tiene que salir "🎮 Gazebo renderiza en la GPU";
   `ros.log` dice "simulación a N x del tiempo real" (tiene que ser ~1.0).
   Con "⚠️ SOFTWARE" o < 1: `simulacion.ventana: false` y docs/gazebo.md §7.

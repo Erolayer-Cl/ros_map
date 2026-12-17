@@ -73,18 +73,27 @@ Consecuencias para este stack:
 ## Probar
 
 ```sh
-./run_tests.sh rapido     # unitarias, segundos, sin ROS (python3 + numpy + pyyaml)
-./run_tests.sh robustez   # fuzzer + los 3 nodos sobre un ROS falso con basura en vuelo
-./run_tests.sh            # + 6 escenarios de lazo cerrado
-TODOS=1 ./run_tests.sh    # los 16 escenarios (~3 min)
+rmap test quick     # unitarias, segundos, sin ROS (python3 + numpy + pyyaml)
+rmap test robust   # fuzzer + los 3 nodos sobre un ROS falso con basura en vuelo
+rmap test            # + 6 escenarios de lazo cerrado
+rmap test all       # los 18 escenarios (~4 min)
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m uav_sim.closed_loop --escenario 06_habitacion -v
 ```
 
-Uso: `config/sala.yaml` + `./sala.sh sitl|falso|dron|parar|revisar` (`gazebo` = `sitl`)
+Estructura: `rmap` (Room MAPper, ex `sala.sh`) en la raíz es el único comando
+para el usuario (`rmap help`; `./rmap install` lo enlaza en ~/.local/bin, por
+eso resuelve su carpeta con `readlink -f`). Lo que llama por dentro está en
+`scripts/` (que usan la raíz del repo como `SCRIPT_DIR`). Índice de docs:
+`docs/README.md`. Mapas guardados fuera del repo: `~/ros_map_mapas`
+(`rmap maps`, `rmap view [mapa] [png|svg]`, `rmap open`). Un comando nuevo
+va en el `case` de `rmap`, en su cabecera (es la ayuda) y en `COMANDOS`.
+
+Uso: `config/sala.yaml` + `rmap sim|fake|drone|stop|check`. Subcomandos en inglés;
+los nombres viejos en español (y `sitl`/`gazebo`) son alias ocultos (`ALIAS` en `rmap`)
 (`uav_mission/sala.py` lo valida y traduce; en simulación el escenario manda en
 área, altura y sus `parametros`). Panel HTTPS autofirmado en 8443.
-Con ROS: `colcon build --symlink-install`, `./launch_fake_sim.sh <escenario>`.
-Gazebo + PX4 SITL + panel: `./launch_sim_gazebo.sh` (docs/gazebo.md); panel sin
+Con ROS: `colcon build --symlink-install`, `scripts/launch_fake_sim.sh <escenario>`.
+Gazebo + PX4 SITL + panel: `scripts/launch_sim_gazebo.sh` (docs/gazebo.md); panel sin
 ROS: `python3 -m uav_sim.closed_loop --escenario 15_casa_cerrada --panel 8080`.
 Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
 
@@ -128,7 +137,7 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   `POSICION=vision` (odometría de Gazebo como visión externa) es el default.
 
 - WSL2 (`networkingMode=mirrored`): el descubrimiento UDP de Fast DDS no anda;
-  `launch_sim_gazebo.sh` pasa todo a memoria compartida (`config/fastdds_shm.xml`,
+  `scripts/launch_sim_gazebo.sh` pasa todo a memoria compartida (`config/fastdds_shm.xml`,
   PX4 `UXRCE_DDS_PTCFG=2`, `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`; `DDS_SHM=0/1`).
   Otra terminal necesita el mismo perfil para ver tópicos. `ros2 topic list`
   siempre `--no-daemon` y con timeout.
@@ -229,7 +238,7 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   lisas, QA 9g). Las etapas banco/a_mano/manual igual se pueden hacer.
 - Posición imprecisa = perdida: `eph` > `nav.max_position_error` (1 m) frena y
   aterriza, salvo en TAKEOFF (con flujo óptico el eph en tierra es grande).
-- Fuera de una etapa de `./sala.sh hitl`, el dron real sólo permite "Mapear
+- Fuera de una etapa de `rmap hitl`, el dron real sólo permite "Mapear
   sala" (`allowed_missions: mapeo`): los waypoints por defecto van a 15 m.
 - Logger: tampoco `(a if ok else b)(msg)`: es el mismo renglón (rompió los
   rechazos de servicio; `qa/nodos/run_inject.py` lo prueba).
@@ -242,6 +251,12 @@ Después de cambiar un `.msg`: `rm -rf build/uav_map_msgs install/uav_map_msgs`.
   Gazebo la estira y SGBM ve el 6 %). Se descartan los píxeles pegados a zonas
   sin textura (borde pared/cielo = puntos falsos a 0.5 m). Un `stereo_node`
   viejo vivo publica en el mismo tópico: matar todo antes de otra corrida.
+- Dron del lab (`extras/dron_lab/`): extra aparte, el stack no lo conoce
+  (sólo las variables `EXTRA_*` de `scripts/launch_sim_gazebo.sh`). NO editar
+  su `.sdf`, su airframe 4050 ni `mapper_gazebo_lab.yaml`: se cambia
+  `dron_lab.yaml` y se corre `python3 extras/dron_lab/drone_model.py`.
+  Origen del modelo en el piso. Editar `rmap` desde Windows le saca el bit
+  de ejecución (`chmod +x rmap`).
 - Paredes lisas en escenarios: `lisa: true`; la estéreo simulada
   (`smooth_dropout`) no les saca puntos, el lidar y el telémetro sí.
 - Mapa previo (docs/mapa-y-ruta.md): se siembra como evidencia en la misma
@@ -272,7 +287,7 @@ Estado:
   ruido, sectores vistos/scaleToFOV, failsafes, mapper sin bloqueo, simulación
   de entorno real (5 escenarios nuevos), puertas de 2 m, rayos sin eco como
   evidencia débil, y `docs/evasion-entornos-reales.md`.
-- Revisión con pruebas y arreglos: `TODOS=1 ./run_tests.sh` OK (84 unitarias
+- Revisión con pruebas y arreglos: `rmap test all` OK (84 unitarias
   + 14 escenarios). Arnés de QA ahora en el repo (`qa/`, ver `qa/README.md`):
   61/65 sin falla y 0 choques (original: 39/65 y 5 choques). Arreglado en la
   última ronda: puerta de 1.5 m (modo de paso angosto), mapeo con cámara que
@@ -283,13 +298,13 @@ Estado:
 - Hardening (hecho, docs/hardening.md): 111 unitarias, fuzzer 29/29, los 3
   nodos con basura en vuelo terminan la misión; QA sin cambios (61/65).
 - Gazebo + panel HTTP (rama `ccr-88dfc3da-9dyrez`): escenario cerrado
-  `15_casa_cerrada`, `launch_sim_gazebo.sh`, paquete `uav_dashboard`. Probado
+  `15_casa_cerrada`, `scripts/launch_sim_gazebo.sh`, paquete `uav_dashboard`. Probado
   con ROS 2 real (Humble y Jazzy) y Gazebo Harmonic + PX4 v1.17 SITL: mapeo
   completo con lidar (5 planas, 87 %) y con cámara (3 planas, 83 %).
   `16_casa_obstaculos` (casa amueblada): DONE en offline y en Gazebo (89 %,
   despeje 0.52 m). QA ahora 62/65, 0 choques.
 - Plan SITL/HITL (docs/plan-sitl-hitl.md): fase A (paredes cortadas en
-  esquinas) y B (`./sala.sh sitl` con el dron ideal, flujo óptico, aviso de
+  esquinas) y B (`rmap sim` con el dron ideal, flujo óptico, aviso de
   fuente de posición en el panel) hechas. Con flujo: 84-85 % pero paredes
   irregulares por deriva. Fase C en curso: TF-Luna + paredes lisas offline,
   Gazebo `actual`/`actual_tfluna` (`x500_estereo` + `stereo_node` SGBM +
@@ -297,7 +312,7 @@ Estado:
   en las dos la vuelta al despegue falla ("sin progreso").
   Falta 16/17 en Gazebo y la latencia del flujo; después D (HITL). QA 65/72,
   0 choques (tras los arreglos de la revisión de casos de falla).
-- Fase D (hecha en la compu): `./sala.sh hitl <etapa>` y `./sala.sh repetir`,
+- Fase D (hecha en la compu): `rmap hitl <etapa>` y `rmap replay`,
   `uav_mission/hitl.py`, `hitl_check_node`, docs/pruebas-fisicas.md. Ensayada
   contra PX4 SITL (`STACK=0` + `PX4_SITL=1`). Revisión de casos de falla en
   docs/revision-casos-falla.md: con la estéreo sola una pared lisa no se ve.
@@ -307,7 +322,7 @@ Estado:
   clic-a-punto. Offline R1–R4 OK; anclado por "mismo despegue y rumbo" (sin
   relocalización). Dron real: `allowed_missions: mapeo,ruta`. Probado también
   con ROS real y en Gazebo SITL (dron lidar, casa 16, DONE).
-- Pendiente: probar en vuelo (primero `./sala.sh hitl banco`); ruta en Gazebo
+- Pendiente: probar en vuelo (primero `rmap hitl banco`); ruta en Gazebo
   SITL con la estéreo; etapa `ruta` en hitl.
   Lo no cubierto (vidrio, cables, deskew por punto → FAST-LIO2, evasión
   vertical, batería, predicción de dinámicos, mapeo con cámara: livelock entre

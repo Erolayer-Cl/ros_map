@@ -6,7 +6,7 @@ lidar Livox Mid-360. Al final, una lista de verificación para el primer vuelo.
 
 > Volar autónomo cerca de paredes es riesgoso. Las primeras pruebas, siempre
 > con piloto de seguridad con la radio en la mano, en un lugar despejado, y
-> empezando por la simulación (`run_tests.sh`, `launch_fake_sim.sh`, Unreal).
+> empezando por la simulación (`scripts/run_tests.sh`, `scripts/launch_fake_sim.sh`, Unreal).
 
 ---
 
@@ -45,7 +45,7 @@ lidar Livox Mid-360. Al final, una lista de verificación para el primer vuelo.
    cd ros_map && source /opt/ros/humble/setup.bash
    colcon build --symlink-install
    source install/setup.bash
-   ./run_tests.sh rapido    # las pruebas unitarias también corren en la Jetson
+   rmap test quick    # las pruebas unitarias también corren en la Jetson
    ```
 
 ### 2.1 px4_msgs tiene que coincidir con el firmware
@@ -198,7 +198,7 @@ el control.
 
 ## 8. Lista para el primer vuelo
 
-1. [ ] `./run_tests.sh` pasa en la Jetson.
+1. [ ] `rmap test` pasa en la Jetson.
 2. [ ] `ros2 topic hz /fmu/out/vehicle_local_position_v1` y `/livox/lidar` publican.
 3. [ ] Prueba en banco (sin hélices): `/walls/markers` dibuja la pared donde está.
 4. [ ] `ros2 topic echo /obstacles/sectors --field ranges` cambia al acercar una mano.

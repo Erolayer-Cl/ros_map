@@ -56,11 +56,11 @@ Recomendación: flujo óptico primero (ítem 6); la VIO, más adelante.
   esa nube.
 - Este repo: `colcon build --symlink-install`, editar `config/sala.yaml`
   (`dron.sensor: estereo`, `dron.puerto_px4`, `seguridad.radio_dron` medido) y
-  `./sala.sh dron`.
+  `rmap drone`.
 
 ## Orden sugerido para la primera prueba real
 
-1. En el banco, con hélices sacadas: `./sala.sh dron`, ver que llegan los
+1. En el banco, con hélices sacadas: `rmap drone`, ver que llegan los
    tópicos de PX4 y que el panel muestra la nube y la pose.
 2. Volar en manual (RC) y mirar en el panel que el mapa se arma bien y que
    la posición no deriva.

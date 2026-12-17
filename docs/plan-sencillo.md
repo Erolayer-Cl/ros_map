@@ -81,13 +81,13 @@ parte en `segmentation.py` (cortar trazos, E2) y `classify.py`.
 
 ### 2.3 Un solo comando
 
-`./sala.sh` reemplaza a los 4 scripts:
+`rmap` reemplaza a los 4 scripts:
 
 ```sh
-./sala.sh gazebo [escenario]   # Gazebo + PX4 SITL + panel
-./sala.sh falso  [escenario]   # sin Gazebo (simulador propio con ROS)
-./sala.sh dron                 # en la Jetson, con la Pixhawk
-./sala.sh parar
+rmap sim [escenario]   # Gazebo + PX4 SITL + panel
+rmap fake  [escenario]   # sin Gazebo (simulador propio con ROS)
+rmap drone                 # en la Jetson, con la Pixhawk
+rmap stop
 ```
 
 ### 2.4 Mover lo que no es "escanear una sala"
@@ -99,7 +99,7 @@ A `extras/` (sigue funcionando, pero fuera del camino): Unreal/AirSim
 
 ### 2.5 Documentación en dos páginas
 
-- `README.md`: instalar, `./sala.sh`, abrir el panel, qué esperar. Una página.
+- `README.md`: instalar, `rmap`, abrir el panel, qué esperar. Una página.
 - `docs/como-modificar.md`: "quiero cambiar X → archivo Y, función Z, prueba W"
   (sensor nuevo, otra sala, más margen, otro color del panel, nueva orden...).
 
@@ -111,7 +111,7 @@ Los documentos actuales quedan como referencia.
 
 - `dashboard_core` recibe `certfile`/`keyfile` y envuelve el socket con `ssl`
   (biblioteca estándar, sin dependencias nuevas).
-- `./sala.sh certificado` crea un certificado autofirmado con `openssl` para la
+- `rmap cert` crea un certificado autofirmado con `openssl` para la
   IP de la Jetson (válido 2 años). El navegador muestra un aviso la primera vez;
   se acepta o se instala el certificado en la notebook.
 - Token obligatorio fuera de `localhost` con órdenes habilitadas (E5); la
@@ -125,7 +125,7 @@ Los documentos actuales quedan como referencia.
 
 ## 4. Orden de trabajo
 
-Cada fase termina con: `TODOS=1 ./run_tests.sh` OK, QA no peor que 62/65 con
+Cada fase termina con: `rmap test all` OK, QA no peor que 62/65 con
 0 choques, y un vuelo de los casos 15 y 16 en Gazebo (cobertura, paredes,
 despeje mínimo anotados en la tabla de §5).
 
@@ -133,7 +133,7 @@ despeje mínimo anotados en la tabla de §5).
 |---|---|---|
 | 0 | Fijar la línea base: métricas de 15 y 16 (offline y Gazebo) y QA en una tabla. | Se puede comparar cada cambio. |
 | 1 | Errores que ve el usuario: E1 (incompleto honesto), E2/E3 (paredes por tramos), E4 (mapa recortado), E5 + HTTPS. | Plano correcto y panel seguro. |
-| 2 | `sala.yaml` + `defaults.py` + perfiles por sensor; `./sala.sh`. | Se configura una sala cambiando 3-4 valores. |
+| 2 | `sala.yaml` + `defaults.py` + perfiles por sensor; `rmap`. | Se configura una sala cambiando 3-4 valores. |
 | 3 | Partir `mission_core.py` y `walls.py`; bajar a 9 estados. Sin cambiar comportamiento: las métricas de la fase 0 tienen que dar igual. | Archivos de < 400 líneas. |
 | 4 | Mover extras, README de una página, `como-modificar.md`. | Lo nuevo se entiende en 10 minutos. |
 | 5 | E7 (cámara en ciclo) y aviso de fuente de posición (E6). | Mapeo con cámara confiable. |
@@ -147,7 +147,7 @@ modificar después.
 |---|---|---|---|---|---|
 | 0 (hoy) | 87 % / 5 / 2 / 2 / – | 89 % / 4 / 7 / 4 / 0.52 m | 62/65, 0 choques | 1 504 | ~140 |
 | 1 (parcial: E1, E4, E5, HTTPS) | – | – | 62/65 + 9e/9f nuevos (estéreo) | 1 530 | ~140 |
-| 2 (`sala.yaml`, `sala.sh`, Unreal a `extras/`) | falso: 87 %, "mapeo completo" | `./sala.sh gazebo`: 90 % / 4 / 6 / 5, solo de punta a punta | sin cambios | 1 530 | 15 en `sala.yaml` |
+| 2 (`sala.yaml`, `rmap`, Unreal a `extras/`) | falso: 87 %, "mapeo completo" | `rmap sim`: 90 % / 4 / 6 / 5, solo de punta a punta | sin cambios | 1 530 | 15 en `sala.yaml` |
 
 ## 6. Decisiones del usuario (2026-12)
 

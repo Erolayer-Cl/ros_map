@@ -13,7 +13,7 @@ Cómo está armado el stack y por qué. Para instalar y probar, ver el `README.m
 | `uav_sim` | ament_python | Escenarios YAML, mundo simulado, `fake_px4_world`, `sim_offline`, `spawn_scenario`. |
 
 Regla heredada del repo de referencia: **toda la lógica es Python puro** (sin
-`rclpy`) y los nodos son adaptadores finos. Por eso `run_tests.sh` prueba la
+`rclpy`) y los nodos son adaptadores finos. Por eso `scripts/run_tests.sh` prueba la
 misión completa, el mapeo y el esquive sin ROS ni Unreal, y `closed_loop.py`
 corre las mismas clases que los nodos contra un lidar simulado.
 

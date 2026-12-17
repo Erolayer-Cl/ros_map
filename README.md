@@ -38,14 +38,24 @@ Todo se configura en **`config/sala.yaml`** (área, altura, velocidad, tamaño
 del dron, panel, sensor) y se maneja con un solo comando:
 
 ```sh
-./sala.sh revisar   # revisa config/sala.yaml
-./sala.sh sitl      # simulación: el dron despega, explora, mapea, vuelve y aterriza solo
-./sala.sh falso     # lo mismo sin Gazebo (sólo ROS 2)
-./sala.sh dron      # en la Jetson del dron real (espera "Mapear sala" en el panel)
-./sala.sh hitl      # pruebas físicas por etapas, con chequeo y grabación (docs/pruebas-fisicas.md)
-./sala.sh repetir <carpeta>   # vuelve a pasar una prueba grabada por el mapper
-./sala.sh parar
+./rmap install          # una vez: deja `rmap` en el PATH, con autocompletado (Tab)
+rmap help               # todos los comandos
+rmap check              # revisa config/sala.yaml
+rmap sim                # simulación: el dron despega, explora, mapea, vuelve y aterriza solo
+rmap fake               # lo mismo sin Gazebo (sólo ROS 2)
+rmap drone              # en la Jetson del dron real (espera "Mapear sala" en el panel)
+rmap hitl <etapa>       # pruebas físicas por etapas, con chequeo y grabación (docs/pruebas-fisicas.md)
+rmap replay <carpeta>   # vuelve a pasar una prueba grabada por el mapper
+rmap stop               # corta todo (la misión aterriza primero)
+rmap maps               # mapas guardados en ~/ros_map_mapas
+rmap view               # abre la imagen del último mapa (rmap view <mapa> svg: otro, en SVG)
+rmap open               # abre la carpeta de los mapas
+rmap build              # colcon build --symlink-install
+rmap test               # pruebas (quick | robust | all)
 ```
+
+Los nombres en español de antes (`sitl`, `mapear`, `ver`, `probar`…) siguen
+funcionando como alias.
 
 El mapa 2D se ve en vivo en **https://<ip>:8443/**. El certificado es
 autofirmado: el navegador avisa la primera vez ("Avanzado" -> "Continuar").
@@ -73,7 +83,7 @@ ZED X Mini) con menos alcance y campo visual. Hay un YAML listo para cada caso.
 | [docs/arquitectura.md](docs/arquitectura.md) | Nodos, tópicos, marcos, algoritmos (mapa, paredes, VFH+, A*, fronteras). |
 | [docs/jetson-px4-1.17.md](docs/jetson-px4-1.17.md) | Dron real: Jetson, uXRCE-DDS por TELEM2, parámetros de PX4 v1.17, Mid-360, primer vuelo. |
 | [docs/evasion-entornos-reales.md](docs/evasion-entornos-reales.md) | Qué hacen PX4, ArduPilot y los planificadores que vuelan de verdad; qué adoptamos (frenado físico, tiempos, filtros, failsafes) y qué no cubrimos. |
-| [docs/hardening.md](docs/hardening.md) | Entradas basura y configuración inválida: qué tiraba los nodos, qué se arregló, cómo probarlo (`./run_tests.sh robustez`). |
+| [docs/hardening.md](docs/hardening.md) | Entradas basura y configuración inválida: qué tiraba los nodos, qué se arregló, cómo probarlo (`rmap test robust`). |
 | [docs/investigacion/](docs/investigacion/) | Reportes completos: código de planificadores reales, autopilotos y entorno real, brechas de este stack. |
 
 ---
@@ -84,8 +94,8 @@ Sólo Python 3, numpy y pyyaml:
 
 ```bash
 git clone --recursive https://github.com/Erolayer-Cl/ros_map.git && cd ros_map
-./run_tests.sh rapido                                   # pruebas unitarias (segundos)
-./run_tests.sh                                          # + 5 escenarios de vuelo completo (~2 min)
+rmap test quick                                   # pruebas unitarias (segundos)
+rmap test                                          # + 5 escenarios de vuelo completo (~2 min)
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim \
   python3 -m uav_sim.closed_loop --escenario 06_habitacion --salida /tmp/mapas
 ```
@@ -111,7 +121,7 @@ UAV_lab/
 ```bash
 mkdir -p ~/Workspace/UAV_lab/Code && cd ~/Workspace/UAV_lab/Code
 git clone --recursive https://github.com/Erolayer-Cl/ros_map.git && cd ros_map
-UNREAL=1 ./setup_workspace.sh          # clona PX4 v1.17.0, el agente y Cosys-AirSim
+UNREAL=1 scripts/setup_workspace.sh          # clona PX4 v1.17.0, el agente y Cosys-AirSim
 sudo apt install python3-numpy python3-yaml ros-humble-tf2-ros ros-humble-nav-msgs \
                  ros-humble-visualization-msgs ros-humble-std-srvs ros-humble-foxglove-bridge
 source /opt/ros/humble/setup.bash
@@ -127,12 +137,12 @@ firmware**: es un submódulo en `release/1.17`; con otro firmware, re-sincroniza
 ## Simulación con ROS, sin Unreal
 
 ```bash
-./launch_fake_sim.sh 06_habitacion                       # PX4 + lidar falsos, mapper, misión
+scripts/launch_fake_sim.sh 06_habitacion                       # PX4 + lidar falsos, mapper, misión
 ros2 service call /mission/map std_srvs/srv/Trigger     # en otra terminal
 ros2 launch foxglove_bridge foxglove_bridge_launch.xml   # y Foxglove en ws://localhost:8765
 ```
 
-`AUTO=true ./launch_fake_sim.sh 05_trampa_U` arranca sola la misión del escenario.
+`AUTO=true scripts/launch_fake_sim.sh 05_trampa_U` arranca sola la misión del escenario.
 
 ## Simulación con Gazebo + panel web
 
@@ -140,13 +150,13 @@ Ver [docs/gazebo.md](docs/gazebo.md). En corto (Gazebo Harmonic, PX4 v1.17
 compilado, `MicroXRCEAgent` y `ros_gz_bridge`):
 
 ```bash
-./launch_sim_gazebo.sh                    # casa cerrada + x500 con lidar 3D + panel
-ESCENARIO=16_casa_obstaculos ./launch_sim_gazebo.sh   # la casa amueblada
+scripts/launch_sim_gazebo.sh                    # casa cerrada + x500 con lidar 3D + panel
+ESCENARIO=16_casa_obstaculos scripts/launch_sim_gazebo.sh   # la casa amueblada
 # abrir https://localhost:8443/ y apretar "Mapear sala"
-SENSOR=depth ./launch_sim_gazebo.sh       # cámara de profundidad al frente
+SENSOR=depth scripts/launch_sim_gazebo.sh       # cámara de profundidad al frente
 ```
 
-El panel también funciona con `launch_fake_sim.sh` (puerto 8443, HTTPS) y sin ROS:
+El panel también funciona con `scripts/launch_fake_sim.sh` (puerto 8443, HTTPS) y sin ROS:
 
 ```bash
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim:src/uav_dashboard \
@@ -255,33 +265,43 @@ Entrada: `/fmu/out/vehicle_local_position_v1`, `/fmu/out/vehicle_status_v1`
 ## Estructura
 
 ```
+rmap                     el comando de todo (`./rmap help`); `./rmap install` lo deja en el PATH
+config/                  sala.yaml (lo que se edita) y fastdds_shm.xml
+scripts/                 lo que rmap llama por dentro: launch_sim_gazebo, launch_fake_sim,
+                         stop_sim, run_tests, setup_workspace
 src/
 ├── px4_msgs/            submódulo, release/1.17
-├── uav_map_msgs/        MissionStatus, Wall, WallArray, ObstacleSectors
-├── uav_wall_mapping/    mapper_node + occupancy, walls, sectors, export, geometry, cloud
-│   └── config/          mapper_unreal/mid360/realsense.yaml, mapper_gazebo_lidar/depth.yaml
-├── uav_mission/         mission_node + mission_core, avoidance (VFH+), planner (A*), exploration
+├── uav_map_msgs/        MissionStatus, Wall, WallArray, ObstacleSectors, PriorMapStatus
+├── uav_wall_mapping/    mapper_node + occupancy, walls, sectors, export, geometry, cloud,
+│   │                    stereo_node (SGBM), tfluna_node (TF-Luna por serie)
+│   └── config/          perfiles del mapper: mapper_<sensor>.yaml (real y Gazebo)
+├── uav_mission/         mission_node + mission_core, avoidance (VFH+), planner (A*), exploration,
+│   │                    sala (lee config/sala.yaml), hitl (pruebas físicas)
 │   └── config/          mission.yaml
 ├── uav_dashboard/       panel de control HTTP: dashboard_core (servidor, sin ROS) + dashboard_node + web/
-└── uav_sim/             escenarios, world (lidar simulado), closed_loop, fake_px4_world, spawn_unreal, gazebo_world
-    ├── scenarios/       01_pared_plana … 16_casa_obstaculos
-    ├── gazebo/          mundos .sdf generados, modelos x500_lidar3d y x500_depth_vio, bridge.yaml
-    └── airsim/          settings.json de Cosys-AirSim con lidar
-docs/                    sensores, casos de prueba Unreal, arquitectura, Jetson + PX4 1.17
-sala.sh, launch_sim_gazebo.sh, launch_fake_sim.sh, stop_sim.sh, setup_workspace.sh, run_tests.sh
+└── uav_sim/             escenarios, world (sensores simulados), closed_loop, fake_px4_world, gazebo_world
+    ├── scenarios/       01_pared_plana … 18_casa_obstaculos_movidos
+    ├── gazebo/          mundos .sdf generados, modelos x500_*, bridge.yaml
+    └── launch/          gazebo, fake_sim, dron (real), unreal
+docs/                    guías y decisiones (índice: docs/README.md); bitacora.md = historial
+qa/                      arnés de QA adversarial (qa/README.md)
+extras/unreal/           Unreal + Cosys-AirSim (opcional)
 ```
+
+Fuera del repo: `~/ros_map_mapas/` (mapas guardados: `rmap maps`, `rmap view`),
+`~/ros_map_pruebas/` (pruebas físicas grabadas) y `~/ros_map_logs/`.
 
 ## Estado de la verificación
 
 - Pruebas unitarias (geometría, nubes, grilla, sectores, paredes, VFH+, A*,
   frenado, historial de poses, filtros, failsafes, exploración, máquina de
   estados) y los **14 escenarios de lazo cerrado** (5 de ellos con condiciones
-  de entorno real): pasan (`./run_tests.sh`, `TODOS=1 ./run_tests.sh`). Choque =
+  de entorno real): pasan (`rmap test`, `rmap test all`). Choque =
   centro del dron a menos de su radio (0.45 m); la distancia mínima a las
   paredes quedó por encima de 0.7 m.
 - Los tres nodos ROS se ejercitaron juntos sobre un ROS simulado en memoria
   (misión de mapeo y de waypoints completas, mapa guardado vía `/map/save`).
-- **Con ROS 2 real** (Humble y Jazzy, `colcon build`): `launch_fake_sim.sh` +
+- **Con ROS 2 real** (Humble y Jazzy, `colcon build`): `scripts/launch_fake_sim.sh` +
   panel, y **Gazebo Harmonic + PX4 v1.17 SITL + uXRCE-DDS** en la casa cerrada
   con lidar y con cámara de profundidad: misión de mapeo completa (`DONE`,
   83–87 % del área, paredes planas, escombros irregulares, caja y columna como

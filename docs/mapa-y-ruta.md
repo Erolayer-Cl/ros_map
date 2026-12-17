@@ -129,7 +129,7 @@ Con ROS real (`fake_sim.launch.py`, sin Gazebo): `/map/load` → `/mission/route
 con `fly: false` ("ruta válida: 4 puntos, 28.2 m") y `fly: true`: "mapa
 confirmado: concordancia 100 %", ruta completa, DONE.
 
-Gazebo + PX4 SITL (`./sala.sh sitl`, dron `lidar`, casa 16, Jazzy), en dos
+Gazebo + PX4 SITL (`rmap sim`, dron `lidar`, casa 16, Jazzy), en dos
 corridas con PX4 y Gazebo reiniciados entre una y otra (EKF nuevo):
 1. Mapeo automático: DONE, 86 % del área, mapa guardado con su `_grid.npz`.
 2. `sala.mapa_previo` carga el mapa al arrancar: concordancia 99.6 %, corrimiento
@@ -175,4 +175,4 @@ mapeo termina igual.
   `estimate_offset` ya da el corrimiento: se podría **corregir** el ancla en
   vez de aterrizar) o con marcadores ArUco con la cámara de abajo.
 - Guardar `lisa` en las paredes exportadas (vistas sólo por el telémetro).
-- Etapa `ruta` en `./sala.sh hitl` antes de volarla en el dron real.
+- Etapa `ruta` en `rmap hitl` antes de volarla en el dron real.
