@@ -170,6 +170,46 @@ igual que `X/Y/Z` y `Roll/Pitch/Yaw` en el `settings.json` de AirSim. Un error
 de signo acá dibuja el mapa espejado: las pruebas de `test_mapping.py` cubren
 las convenciones `flu`, `frd` y `optical`.
 
+### 5.1 Estéreo IMX219-83: sincronía de las cámaras
+
+La distancia sale de la disparidad: z = f·B/d, con f ≈ 433 px (640 px, 73°) y
+B = 0.06 m, o sea f·B ≈ 26 px·m. A 4 m la disparidad es de sólo 6.5 px y el
+error es σz = z²·σd/(f·B) (σd ≈ 0.25 px): 4 cm a 2 m, 15 cm a 4 m.
+
+Si las dos cámaras no disparan en el mismo instante y el dron gira a ω, la
+derecha ve la escena corrida Δd = f·ω·Δt píxeles, y eso entra entero en la
+disparidad. Con 0.8 rad/s y 5 ms son 1.7 px: 13 % de error a 2 m y ~1 m a
+4 m. Gazebo no lo muestra (las dos imágenes salen con el mismo stamp).
+
+`stereo_node` lee el giro de `/fmu/out/vehicle_odometry` y sólo acepta pares
+con desfase ≤ 0.25 px / (f·|ω|) (`stereo.max_pair_skew`). Si el log dice
+"pares descartados por desfase", las cámaras no están sincronizadas: usar el
+modo sincronizado del driver (p. ej. las dos en la misma sesión de
+`nvarguscamerasrc`/Argus) o girar más despacio mientras mapea.
+
+`stereo_node` rellena las imágenes a la izquierda antes de SGBM: sin eso las
+primeras 96 columnas (≈ 9° del lado izquierdo) no daban puntos pero el mapper
+las marcaba como vistas.
+
+### 5.2 TF-Luna en la Jetson
+
+Lo lee `tfluna_node` (lo lanza `dron.launch.py` con `dron.telemetro: tfluna`)
+del puerto `dron.puerto_telemetro` de `config/sala.yaml` y publica
+`/tfluna/range`. Con un adaptador USB-serie CP2102 (3.3 V):
+
+| Pin TF-Luna | Va a |
+|---|---|
+| 1 +5 V | 5V (5 V ± 0.1 V: si las lecturas fallan, alimentarlo del regulador del dron con GND común) |
+| 2 RX | TX del adaptador |
+| 3 TX | RX del adaptador |
+| 4 GND | GND |
+| 5 | **sin conectar** (a GND pasa a I2C) |
+| 6 | sin usar |
+
+115200 8N1, 100 Hz de fábrica. Señal débil (amp < 100) o saturada se
+publica como NaN ("no sé"). El usuario tiene que estar en el grupo `dialout`.
+Afuera con sol directo el alcance baja (láser de 850 nm).
+
 ---
 
 ## Fuentes

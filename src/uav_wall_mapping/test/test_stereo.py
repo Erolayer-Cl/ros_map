@@ -7,8 +7,10 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from uav_wall_mapping.stereo import (disparity_to_points, focal_from_fov,  # noqa: E402
-                                     image_to_gray, low_texture, sgbm_settings)
+from uav_wall_mapping.stereo import (MAX_SKEW_ERROR_PX, crop_left,  # noqa: E402
+                                     disparity_to_points, drop_padded_matches,
+                                     focal_from_fov, image_to_gray, low_texture,
+                                     max_pair_skew, pad_left, sgbm_settings)
 
 try:
     import cv2
@@ -102,6 +104,56 @@ class TestStereo(unittest.TestCase):
         pts = disparity_to_points(disp, f, W / 2, H / 2, B, step=4)
         self.assertGreater(len(pts), 3000)
         self.assertAlmostEqual(float(np.median(pts[:, 2])), f * B / d, delta=0.05)
+
+    def test_max_pair_skew(self):
+        """Con giro, el desfase tolerado da como mucho 0.25 px de disparidad."""
+        f = focal_from_fov(W, HFOV)
+        self.assertEqual(max_pair_skew(f, 0.0, 0.005), 0.005)      # quieto
+        self.assertEqual(max_pair_skew(f, None, 0.005), 0.005)     # sin dato de giro
+        self.assertEqual(max_pair_skew(f, float('nan'), 0.005), 0.005)
+        skew = max_pair_skew(f, 0.8, 0.005)
+        self.assertLess(skew, 0.005)
+        self.assertAlmostEqual(f * 0.8 * skew, MAX_SKEW_ERROR_PX, places=6)
+        self.assertEqual(max_pair_skew(f, -0.8, 0.005), skew)      # el signo no importa
+
+    def test_pad_crop(self):
+        img = np.arange(12, dtype=np.uint8).reshape(3, 4)
+        padded = pad_left(img, 2)
+        self.assertEqual(padded.shape, (3, 6))
+        np.testing.assert_array_equal(padded[:, :2], img[:, :1].repeat(2, axis=1))
+        np.testing.assert_array_equal(crop_left(padded, 2), img)
+        np.testing.assert_array_equal(pad_left(img, 0), img)
+
+    def test_drop_padded_matches(self):
+        disp = np.full((2, 10), 4.0, dtype=np.float32)
+        out = drop_padded_matches(disp)
+        self.assertTrue(np.isnan(out[:, :4]).all())        # u − d < 0: cae en el relleno
+        self.assertTrue(np.isfinite(out[:, 4:]).all())
+        self.assertEqual(float(disp[0, 0]), 4.0)           # no toca la entrada
+
+    @unittest.skipIf(cv2 is None, 'sin OpenCV')
+    def test_sgbm_left_band_with_padding(self):
+        """Sin relleno SGBM deja ciegas las primeras numDisparities columnas;
+        con relleno una pared a 2 m (d ≈ 13 px) aparece también ahí."""
+        rng = np.random.default_rng(5)
+        f = focal_from_fov(W, HFOV)
+        d = int(round(f * B / 2.0))
+        tex = (rng.random((H // 4, (W + d) // 4)) * 255).astype(np.uint8)
+        tex = cv2.resize(tex, (W + d, H), interpolation=cv2.INTER_NEAREST)
+        left, right = tex[:, :W], tex[:, d:d + W]   # columna u de la izq. = u − d de la der.
+        num, block = sgbm_settings(W, f, B, 0.3)
+        m = cv2.StereoSGBM_create(minDisparity=0, numDisparities=num, blockSize=block,
+                                  P1=8 * block * block, P2=32 * block * block)
+        plain = m.compute(left, right).astype(np.float32) / 16.0
+        padded = m.compute(np.ascontiguousarray(pad_left(left, num)),
+                           np.ascontiguousarray(pad_left(right, num)))
+        padded = drop_padded_matches(crop_left(padded, num).astype(np.float32) / 16.0)
+        band = slice(d + block, num - block)       # franja que SGBM no calcula
+        self.assertLess(np.mean(plain[:, band] > 0.5), 0.05)
+        found = padded[:, band]
+        ok = np.isfinite(found) & (found > 0.5)
+        self.assertGreater(np.mean(ok), 0.8)
+        self.assertAlmostEqual(float(np.median(found[ok])), d, delta=1.0)
 
 
 if __name__ == '__main__':

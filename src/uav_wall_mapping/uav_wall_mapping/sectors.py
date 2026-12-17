@@ -16,6 +16,8 @@ import math
 import numpy as np
 
 INF = float('inf')
+# Sectores del `distances` de `px4_msgs/ObstacleDistance` (72 x 5°, fijo en PX4).
+PX4_OBSTACLE_BINS = 72
 
 # m: impactos de un mismo sector a menos de esto del más cercano son la misma
 # superficie (para elegir la altura más baja que llegó a ella).

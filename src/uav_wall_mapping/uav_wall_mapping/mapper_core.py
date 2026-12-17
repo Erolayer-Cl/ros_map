@@ -18,7 +18,8 @@ from uav_wall_mapping.geometry import body_to_world, yaw_from_quat
 from uav_wall_mapping.occupancy import OccupancyGrid2D, VoxelMap3D, logit
 from uav_wall_mapping.prior_map import (Anchor, PriorMapError, PriorReference, resample,
                                         seed_logodds)
-from uav_wall_mapping.sectors import INF, compute_sectors, free_ray_ends, merge_sectors
+from uav_wall_mapping.sectors import (INF, PX4_OBSTACLE_BINS, compute_sectors, free_ray_ends,
+                                      merge_sectors)
 from uav_wall_mapping.walls import WallExtractor, WallTracker, annotate_3d
 
 # m sobre el despegue desde los que el dron se considera en vuelo: recién ahí
@@ -80,6 +81,9 @@ class MapperConfig:
     voxel_min_hits: int = 2
     # --- sectores para la evasión ---
     sector_bins: int = 72
+    # True si los sectores también van a PX4 (`ObstacleDistance`): su arreglo
+    # `distances` es de 72 x 5° fijo, así que `sector_bins` tiene que ser 72.
+    px4_obstacle_output: bool = False
     sector_range: float = 15.0
     sector_band_below: float = 0.7    # m por debajo del dron que cuentan como choque
     sector_band_above: float = 0.7
@@ -147,6 +151,9 @@ class MapperConfig:
             out.append(f'min_height ({self.min_height}) >= max_height ({self.max_height})')
         if int(self.sector_bins) < 8 or int(self.free_ray_bins) < 8:
             out.append('sector_bins y free_ray_bins tienen que ser >= 8')
+        if self.px4_obstacle_output and int(self.sector_bins) != PX4_OBSTACLE_BINS:
+            out.append(f'sector_bins = {self.sector_bins}: con la salida a PX4 '
+                       f'(ObstacleDistance) tiene que ser {PX4_OBSTACLE_BINS}')
         if self.sector_band_below < 0 or self.sector_band_above < 0:
             out.append('sector_band_below/above no pueden ser negativos')
         if not self.hit_logodds > 0 > self.miss_logodds:

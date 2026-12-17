@@ -34,6 +34,14 @@ class SalaTest(unittest.TestCase):
         self.assertEqual(cfg, sala.DEFAULTS)
         self.assertEqual(sala.problems(cfg), [])
 
+    def test_puertos_serie(self):
+        """El TF-Luna va por su propio puerto (adaptador USB-serie)."""
+        self.assertEqual(sala.DEFAULTS['dron']['puerto_telemetro'], '/dev/ttyUSB0')
+        cfg = sala.load(_write('dron:\n  puerto_telemetro: COM3\n  puerto_px4: 5\n'))
+        probs = ' '.join(sala.problems(cfg))
+        self.assertIn('dron.puerto_telemetro', probs)
+        self.assertIn('dron.puerto_px4', probs)
+
     def test_clave_mal_escrita(self):
         cfg = sala.load(_write('sala:\n  alutra: 2\n'))
         self.assertTrue(any('sala.alutra' in p for p in sala.problems(cfg)))

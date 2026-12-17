@@ -4,9 +4,9 @@ Para imprimir y llevar al lugar de prueba. Una etapa por vez, en orden. No se
 pasa a la siguiente hasta que la anterior salió bien.
 
 ```sh
-./sala.sh hitl              # lista de etapas (✅ = aprobada)
-./sala.sh hitl banco        # corre una etapa
-./sala.sh repetir ~/ros_map_pruebas/20261210_153000_a_mano   # mirar una grabación en la compu
+rmap hitl              # lista de etapas (✅ = aprobada)
+rmap hitl banco        # corre una etapa
+rmap replay ~/ros_map_pruebas/20261210_153000_a_mano   # mirar una grabación en la compu
 ```
 
 ## Por qué así
@@ -15,9 +15,9 @@ Si el primer vuelo es "mapear la sala" y el mapa sale mal, no se sabe si fue el
 montaje de la cámara, la posición, la evasión o el código. Cada etapa agrega
 **una sola** cosa nueva, empezando por las que no pueden lastimar a nadie (sin
 hélices). Y todo queda grabado: si algo sale mal, se arregla en la compu con
-`./sala.sh repetir` y los mismos datos, sin volver a volar.
+`rmap replay` y los mismos datos, sin volver a volar.
 
-## Qué hace `./sala.sh hitl <etapa>`
+## Qué hace `rmap hitl <etapa>`
 
 1. Revisa `config/sala.yaml`.
 2. Si te salteaste una etapa anterior, te pide el motivo (queda guardado).
@@ -58,7 +58,7 @@ Cada prueba queda en `~/ros_map_pruebas/<fecha>_<etapa>/`:
 - [ ] Jetson en modo máximo: `sudo nvpmodel -m 0 && sudo jetson_clocks`.
 - [ ] Driver de la cámara y cálculo de profundidad corriendo (publican la nube
       de `cloud.topics` del perfil del mapper).
-- [ ] `./sala.sh revisar` sin errores. `seguridad.radio_dron` medido.
+- [ ] `rmap check` sin errores. `seguridad.radio_dron` medido.
 - [ ] Lugar: sin personas en la zona de vuelo, red o pared de respaldo, extintor.
 - [ ] Laptop con el panel abierto (`https://<ip-jetson>:8443/`).
 
@@ -76,7 +76,7 @@ Prueba: enlace con PX4, sensores, panel y grabación.
 - [ ] Tapar la cámara con la mano (con algo delante del TF-Luna a < 4 m): a los
       3 s el log del mapper dice "nube (casi) vacía: se trata como sensor ciego".
 - [ ] El TF-Luna publica: `ros2 topic hz /tfluna/range` ≈ 100 Hz.
-- [ ] `./sala.sh repetir <carpeta>` en la compu muestra lo mismo.
+- [ ] `rmap replay <carpeta>` en la compu muestra lo mismo.
 
 ### 2. `a_mano`: SIN hélices, caminando con el dron
 
@@ -135,7 +135,7 @@ Velocidad máxima 0.5 m/s, 5 minutos como mucho. Sólo se permite "Mapear sala".
 4. **Kill** en la radio: último recurso, el dron cae.
 
 Después: anotar qué pasó (el script lo pregunta) y mirar la grabación con
-`./sala.sh repetir`.
+`rmap replay`.
 
 ## Lo que cubre el código y lo que no
 
@@ -165,9 +165,9 @@ Se puede ensayar todo el procedimiento contra PX4 SITL + Gazebo:
 
 ```sh
 # terminal 1: simulador sin nuestro stack
-STACK=0 SENSOR=lidar ./launch_sim_gazebo.sh
+STACK=0 SENSOR=lidar scripts/launch_sim_gazebo.sh
 # terminal 2: la etapa, igual que en el dron (en SITL no hay radio: sólo avisa)
-PX4_SITL=1 ./sala.sh hitl hover
+PX4_SITL=1 rmap hitl hover
 ```
 
 En el ensayo, el sensor y el perfil del mapper son los de `simulacion.dron`

@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'mapper_node = uav_wall_mapping.mapper_node:main',
             'stereo_node = uav_wall_mapping.stereo_node:main',
+            'tfluna_node = uav_wall_mapping.tfluna_node:main',
         ],
     },
 )

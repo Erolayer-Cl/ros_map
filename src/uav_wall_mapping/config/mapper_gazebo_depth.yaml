@@ -10,7 +10,7 @@
 # mapper_realsense.yaml.
 #
 # Tiempos: reloj simulado, como mapper_gazebo_lidar.yaml (use_sim_time +
-# UXRCE_DDS_SYNCT=0, lo pone launch_sim_gazebo.sh).
+# UXRCE_DDS_SYNCT=0, lo pone scripts/launch_sim_gazebo.sh).
 #
 # Montaje: x500_depth pone la OAK-D en (0.12, 0.03, 0.242) y el sensor de
 # profundidad está en (0.012, -0.03, 0.019) dentro de ella: (0.132, 0, 0.261)

@@ -1,23 +1,27 @@
 """Dron real (Jetson): mapper, misión y panel con config/sala.yaml.
 
     ros2 launch uav_sim dron.launch.py sala:=/ruta/a/config/sala.yaml
-    # normalmente: ./sala.sh dron (además arranca el agente uXRCE-DDS por serie)
+    # normalmente: rmap drone (además arranca el agente uXRCE-DDS por serie)
 
 Argumentos:
     sala      config/sala.yaml (obligatorio)
-    etapa     una etapa de las pruebas físicas (`./sala.sh hitl <etapa>`, ver
+    etapa     una etapa de las pruebas físicas (`rmap hitl <etapa>`, ver
               uav_mission/hitl.py). Aplica sus límites a la misión y, en las
               etapas sin vuelo autónomo (banco, a_mano, manual), NO lanza la
               misión: nadie le manda setpoints a PX4.
-    repetir   true = reproducir una grabación (`./sala.sh repetir`): sólo
+    repetir   true = reproducir una grabación (`rmap replay`): sólo
               mapper y panel, con el reloj de la grabación (use_sim_time).
     perfil    archivos del perfil del mapper separados por coma (vacío = el de
-              sala.yaml). `./sala.sh repetir` pasa el que usó la prueba.
-    simulado  true = ensayo contra PX4 SITL + Gazebo (`PX4_SITL=1 ./sala.sh hitl`):
+              sala.yaml). `rmap replay` pasa el que usó la prueba.
+    simulado  true = ensayo contra PX4 SITL + Gazebo (`PX4_SITL=1 rmap hitl`):
               el perfil del mapper del dron simulado y el reloj de Gazebo.
 
 Está en uav_sim porque comparte las piezas de _common.py con los launch de
 simulación; no levanta nada simulado.
+
+Arranca el driver del TF-Luna (`tfluna_node`, en `dron.puerto_telemetro`)
+cuando `dron.telemetro: tfluna`, salvo al repetir (la grabación ya trae
+`/tfluna/range`) o en el ensayo simulado (Gazebo lo publica).
 
 NO arranca la cámara ni el cálculo de profundidad: eso depende del driver
 (p. ej. isaac_ros_argus_camera + stereo_image_proc / Isaac ROS ESS para la
@@ -36,11 +40,22 @@ import sys
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import dashboard_node, load_sala, mapper_node, mission_node, sala_panel  # noqa: E402
 from uav_mission import hitl  # noqa: E402
 from uav_mission import sala as sala_cfg  # noqa: E402
+
+
+def _rangefinder_driver(cfg):
+    """El nodo que publica el telémetro frontal real (lista vacía si no hay)."""
+    if cfg['dron']['telemetro'] != 'tfluna':
+        return []
+    return [Node(package='uav_wall_mapping', executable='tfluna_node', name='tfluna_node',
+                 output='screen',
+                 parameters=[{'port': cfg['dron']['puerto_telemetro'],
+                              'topic': '/tfluna/range'}])]
 
 
 def _setup(context):
@@ -71,7 +86,7 @@ def _setup(context):
         overrides = hitl.mission_overrides(stage, overrides)
     launch_mission = not replay and (not stage or hitl.STAGES[stage]['mision'])
     if launch_mission and not simulated:
-        # Doble seguro: sala.sh ya lo revisa antes de arrancar el agente.
+        # Doble seguro: rmap ya lo revisa antes de arrancar el agente.
         problems = sala_cfg.autonomous_flight_problems(cfg)
         if problems:
             raise RuntimeError('el dron no puede volar solo:\n  - ' + '\n  - '.join(problems))
@@ -79,6 +94,8 @@ def _setup(context):
     use_sim_time = replay or simulated      # el reloj de la grabación o el de Gazebo
     clock = {'use_sim_time': True} if use_sim_time else None
     actions = [mapper_node(config, dict(clock or {}, **sala_cfg.mapper_params(cfg)))]
+    if not (replay or simulated):
+        actions += _rangefinder_driver(cfg)
     if launch_mission:
         actions.append(mission_node(dict(overrides, **(clock or {})), ''))
 

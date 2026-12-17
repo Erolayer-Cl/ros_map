@@ -1,5 +1,5 @@
 # mapper_node con Gazebo + PX4 SITL y el dron real de hoy (x500_estereo,
-# `./sala.sh sitl` con simulacion.dron: actual): la estéreo pasiva
+# `rmap sim` con simulacion.dron: actual): la estéreo pasiva
 # IMX219-83 simulada. Es mapper_imx219_stereo.yaml (el perfil del dron real)
 # con el montaje del modelo y los tópicos de PX4 SITL: lo que se pruebe acá
 # vale para la Jetson.

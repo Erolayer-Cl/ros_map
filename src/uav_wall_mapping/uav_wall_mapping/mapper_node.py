@@ -68,7 +68,7 @@ from uav_wall_mapping.geometry import SensorMount, ned_to_enu, px4_quat_to_enu_f
 from uav_wall_mapping.mapper_core import MapperConfig, WallMapper
 from uav_wall_mapping.pose_buffer import PoseBuffer
 from uav_wall_mapping.prior_map import PriorMapError, load_prior
-from uav_wall_mapping.sectors import to_px4_obstacle_distance
+from uav_wall_mapping.sectors import PX4_OBSTACLE_BINS, to_px4_obstacle_distance
 from uav_wall_mapping.walls import FLAT, IRREGULAR, OBSTACLE
 
 PX4_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
@@ -132,7 +132,8 @@ class MapperNode(GuardedNodeMixin, Node):
             outlier_max_range=p('outliers.max_range').value,
             max_range=p('map.max_range').value,
             voxel_resolution=p('map.voxel_resolution').value,
-            sector_bins=72,
+            sector_bins=PX4_OBSTACLE_BINS,
+            px4_obstacle_output=bool(p('px4_obstacle_distance.enabled').value),
             sector_range=p('sectors.range').value,
             sector_band_below=p('sectors.band_below').value,
             sector_band_above=p('sectors.band_above').value,
@@ -304,6 +305,9 @@ class MapperNode(GuardedNodeMixin, Node):
         # `_grid.npz`); '' = ninguno. Se ancla con la primera posición: arrancar
         # el nodo con el dron en la marca de despegue del vuelo de mapeo.
         d('prior_map', '')
+        # Prefijo del nombre al guardar: `<prefijo>_<fecha>` (la simulación pone el
+        # escenario, así el mapa dice de qué casa es).
+        d('map_prefix', 'mapa')
 
         d('px4_obstacle_distance.enabled', False)
         d('px4_obstacle_distance.topic', '/fmu/in/obstacle_distance')
@@ -598,7 +602,7 @@ class MapperNode(GuardedNodeMixin, Node):
         unknown = np.asarray(info.seen_age) > self.mapper.cfg.sector_timeout
         msg.distances = to_px4_obstacle_distance(info.ranges, self.mapper.cfg.sector_range,
                                                  self.mapper.cfg.min_range, unknown_mask=unknown)
-        msg.increment = 5.0
+        msg.increment = 360.0 / self.mapper.cfg.sector_bins   # grados (5° con 72)
         msg.min_distance = int(self.mapper.cfg.min_range * 100)
         msg.max_distance = int(self.mapper.cfg.sector_range * 100)
         msg.angle_offset = 0.0
@@ -766,7 +770,8 @@ class MapperNode(GuardedNodeMixin, Node):
             with self.lock:
                 state = self.mapper.capture_state()
             self.mapper.extract_walls(state)
-            files = save_map_bundle(self._output_dir(), f'mapa_{stamp}', state,
+            prefix = str(self.get_parameter('map_prefix').value or 'mapa')
+            files = save_map_bundle(self._output_dir(), f'{prefix}_{stamp}', state,
                                     {'fecha': stamp})
         except OSError as exc:
             response.success = False

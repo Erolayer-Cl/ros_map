@@ -13,6 +13,70 @@ import math
 
 import numpy as np
 
+# px de disparidad que se aceptan como error por el desfase entre las dos
+# cámaras (≈ la precisión subpíxel de SGBM): más que esto ya es peor que el
+# propio ruido del emparejamiento.
+MAX_SKEW_ERROR_PX = 0.25
+# rad/s de giro por debajo de los cuales el desfase no importa (dron quieto).
+MIN_YAW_RATE = 1e-3
+
+
+def max_pair_skew(focal_px, yaw_rate, tolerance, max_error_px=MAX_SKEW_ERROR_PX):
+    """Desfase máximo (s) entre la imagen izquierda y la derecha de un par.
+
+    Si las cámaras no disparan juntas y el dron gira a ω, la derecha ve la
+    escena corrida f·ω·Δt píxeles: eso entra directo en la disparidad. Con
+    0.8 rad/s y 5 ms son 1.7 px, ~1 m de error a 4 m (d = 6.5 px). Por eso el
+    desfase tolerado baja con el giro; quieto vale `tolerance`. Gazebo no lo
+    muestra (los dos stamps son iguales); la IMX219-83 no trae sincronía por
+    hardware garantizada.
+    """
+    rate = abs(float(yaw_rate)) if yaw_rate is not None else 0.0
+    if not math.isfinite(rate) or focal_px <= 0.0:
+        return float(tolerance)
+    if rate < MIN_YAW_RATE:
+        return float(tolerance)
+    return min(float(tolerance), float(max_error_px) / (float(focal_px) * rate))
+
+
+def pad_left(gray, columns):
+    """Agrega `columns` columnas a la izquierda repitiendo el borde.
+
+    SGBM no calcula las primeras `numDisparities` columnas de la izquierda
+    (con 96 de 640 el campo útil quedaba en −27°…+36° en vez de ±36.5°, y el
+    mapper marcaba esa franja como vista y libre). Con el relleno la búsqueda
+    llega a esas columnas: un punto lejano (disparidad chica) sí aparece en la
+    derecha y se recupera. El relleno no tiene textura: `low_texture` lo
+    descarta.
+    """
+    n = max(0, int(columns))
+    img = np.asarray(gray)
+    if n == 0 or img.ndim != 2:
+        return img
+    return np.pad(img, ((0, 0), (n, 0)), mode='edge')
+
+
+def crop_left(image, columns):
+    """Saca las `columns` columnas que agregó `pad_left`."""
+    n = max(0, int(columns))
+    return np.asarray(image)[:, n:] if n else np.asarray(image)
+
+
+def drop_padded_matches(disparity):
+    """NaN donde la correspondencia cae dentro del relleno (u − d < 0).
+
+    Ese píxel de la derecha no existe: es el borde repetido. Un objeto cerca
+    del borde izquierdo (disparidad grande) no lo ve la cámara derecha, y lo
+    que SGBM encuentre ahí es inventado. Va después de `crop_left`.
+    """
+    d = np.array(disparity, dtype=np.float32, copy=True)
+    if d.ndim != 2:
+        return d
+    cols = np.arange(d.shape[1], dtype=np.float32)[None, :]
+    with np.errstate(invalid='ignore'):
+        d[cols - d < 0.0] = np.nan
+    return d
+
 
 def focal_from_fov(width, hfov_rad):
     """Distancia focal en píxeles de una cámara pinhole ideal (Gazebo)."""

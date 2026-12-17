@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  x500_estereo: el dron real de hoy, para `./sala.sh sitl` con dron: actual o
+  x500_estereo: el dron real de hoy, para `rmap sim` con dron: actual o
   actual_tfluna (docs/plan-sitl-hitl.md, fase C).
 
   - Estéreo PASIVA al frente, como la Waveshare IMX219-83: dos cámaras de
@@ -137,7 +137,8 @@
               <min_angle>0</min_angle><max_angle>0</max_angle></vertical>
           </scan>
           <range><min>0.2</min><max>8.0</max><resolution>0.01</resolution></range>
-          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.02</stddev></noise>
+          <!-- Hoja de datos: ±6 cm hasta 3 m (≈ 2σ con σ 3 cm) -->
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.03</stddev></noise>
         </ray>
         <always_on>1</always_on>
         <visualize>false</visualize>

@@ -1,13 +1,13 @@
 # Lo único que hay que tocar para mapear una sala.
 #
-#   ./sala.sh sitl        simulación (Gazebo + PX4 SITL), el dron mapea solo
-#   ./sala.sh falso       simulación liviana sin Gazebo (sólo ROS 2)
-#   ./sala.sh dron        en la Jetson del dron real
-#   ./sala.sh parar       corta todo (aterriza primero)
-#   ./sala.sh revisar     revisa este archivo sin volar
+#   rmap sim        simulación (Gazebo + PX4 SITL), el dron mapea solo
+#   rmap fake       simulación liviana sin Gazebo (sólo ROS 2)
+#   rmap drone        en la Jetson del dron real
+#   rmap stop       corta todo (aterriza primero)
+#   rmap check     revisa este archivo sin volar
 #
 # Lo que no está acá tiene valores por defecto probados (src/*/config/*.yaml).
-# Si una clave está mal escrita o fuera de rango, sala.sh no arranca y dice cuál.
+# Si una clave está mal escrita o fuera de rango, rmap no arranca y dice cuál.
 
 sala:
   # Área a mapear en metros desde el punto de despegue:
@@ -52,6 +52,7 @@ dron:
   # el dron vuele solo: la estéreo no ve paredes lisas (docs/revision-casos-falla.md).
   # Sin él igual se pueden hacer las etapas banco, a_mano y manual.
   telemetro: tfluna
+  puerto_telemetro: /dev/ttyUSB0   # TF-Luna por adaptador USB-serie (pin 5 sin conectar = UART)
   puerto_px4: /dev/ttyTHS1     # UART de la Jetson a TELEM2 de la Pixhawk
   baudios: 921600
   # En el dron real NO despega solo: espera "Mapear sala" en el panel.

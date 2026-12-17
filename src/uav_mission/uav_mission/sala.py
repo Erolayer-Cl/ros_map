@@ -2,7 +2,7 @@
 
 Lee el archivo corto del usuario, lo completa con los valores por defecto, lo
 valida y lo traduce a los parámetros de mapper_node, mission_node y
-dashboard_node. Python puro (sin rclpy): lo usan los launch, `./sala.sh` y las
+dashboard_node. Python puro (sin rclpy): lo usan los launch, `rmap` y las
 pruebas.
 
     python3 -m uav_mission.sala config/sala.yaml --revisar
@@ -47,6 +47,7 @@ DEFAULTS = {
         'telemetro': 'tfluna',
         'puerto_px4': '/dev/ttyTHS1',
         'baudios': 921600,
+        'puerto_telemetro': '/dev/ttyUSB0',   # TF-Luna por un adaptador USB-serie (CP2102)
     },
 }
 
@@ -68,6 +69,8 @@ SIM_OVERLAYS = {
 }
 # Los que calculan la nube con stereo_node (dos imágenes, SGBM).
 SIM_STEREO = ('actual', 'actual_tfluna')
+# Los que llevan telémetro hacia abajo + flujo óptico emulado (POSICION=flujo).
+SIM_FLOW = ('ideal',)
 DRONE_SENSORS = {
     'estereo': ('mapper_imx219_stereo.yaml', 'estéreo Waveshare IMX219-83'),
     'realsense': ('mapper_realsense.yaml', 'cámara de profundidad activa (RealSense/OAK-D/Orbbec)'),
@@ -184,13 +187,17 @@ def problems(cfg):
     if not _one_of(cfg['simulacion'].get('posicion'), POSITIONS):
         out.append(f"simulacion.posicion: {' | '.join(POSITIONS)}")
     elif (cfg['simulacion']['posicion'] == 'flujo'
-          and cfg['simulacion'].get('dron') != 'ideal'):
-        out.append('simulacion.posicion: flujo sólo con simulacion.dron: ideal '
-                   '(es el único que lleva sensor de flujo)')
+          and cfg['simulacion'].get('dron') not in SIM_FLOW):
+        out.append(f"simulacion.posicion: flujo sólo con simulacion.dron: {' | '.join(SIM_FLOW)} "
+                   '(los que llevan sensor de flujo)')
     if not _one_of(cfg['dron'].get('sensor'), DRONE_SENSORS):
         out.append(f"dron.sensor: {' | '.join(DRONE_SENSORS)}")
     if not _one_of(cfg['dron'].get('telemetro'), DRONE_RANGEFINDERS):
         out.append(f"dron.telemetro: {' | '.join(DRONE_RANGEFINDERS)}")
+    for name in ('puerto_px4', 'puerto_telemetro'):
+        port = cfg['dron'].get(name)
+        if not (isinstance(port, str) and port.startswith('/dev/')):
+            out.append(f'dron.{name}: {port!r}: un puerto serie (/dev/...)')
     if not isinstance(cfg['simulacion'].get('escenario'), str):
         out.append('simulacion.escenario: nombre de src/uav_sim/scenarios (sin .yaml)')
     return out
@@ -212,7 +219,7 @@ def drone_mapper_configs(cfg):
 def autonomous_flight_problems(cfg):
     """Por qué el dron real NO puede volar solo con esta configuración.
 
-    No son errores del archivo: con esto igual se puede hacer `./sala.sh hitl`
+    No son errores del archivo: con esto igual se puede hacer `rmap hitl`
     banco, a_mano o manual (vuela el piloto). Pero la misión no despega.
     """
     out = []
@@ -231,7 +238,7 @@ def sim_position(cfg):
     return 'flujo' if sim['dron'] == 'ideal' else 'vision'
 
 
-# Valores calculados que sala.sh también puede pedir con --valor.
+# Valores calculados que rmap también puede pedir con --valor.
 DERIVED = {
     'simulacion.posicion_efectiva': sim_position,
     'dron.perfil_mapper': lambda cfg: ','.join(drone_mapper_configs(cfg)),
@@ -295,7 +302,7 @@ def get_value(cfg, dotted):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='Revisa config/sala.yaml y lee valores para sala.sh')
+    ap = argparse.ArgumentParser(description='Revisa config/sala.yaml y lee valores para rmap')
     ap.add_argument('archivo')
     ap.add_argument('--revisar', action='store_true', help='sale con 1 si hay errores')
     ap.add_argument('--valor', action='append', default=[], help='imprime un valor (p. ej. panel.puerto)')

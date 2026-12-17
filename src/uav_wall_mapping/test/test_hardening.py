@@ -122,6 +122,7 @@ class MapperConfigTest(unittest.TestCase):
 
     def test_defaults_are_valid(self):
         self.assertEqual(MapperConfig().problems(), [])
+        self.assertEqual(MapperConfig(px4_obstacle_output=True).problems(), [])
 
     def test_invalid_config_fails_at_startup(self):
         for bad in ({'resolution': 0.0}, {'sensor_fov_deg': 0.0}, {'min_range': 50.0},
@@ -133,7 +134,9 @@ class MapperConfigTest(unittest.TestCase):
                     {'blind_after': -1.0}, {'blind_after': float('nan')},
                     # Mapa previo: ocupado firme pero corregible, libre débil.
                     {'prior_occupied_logodds': 0.5}, {'prior_occupied_logodds': 9.0},
-                    {'prior_free_logodds': 0.1}, {'prior_free_logodds': -5.0}):
+                    {'prior_free_logodds': 0.1}, {'prior_free_logodds': -5.0},
+                    # ObstacleDistance de PX4 es de 72 sectores fijos.
+                    {'px4_obstacle_output': True, 'sector_bins': 36}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 WallMapper(MapperConfig(**bad))
 

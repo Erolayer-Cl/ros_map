@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  x500_ideal: el dron de docs/dron-minimo.md para `./sala.sh sitl` (dron: ideal).
+  x500_ideal: el dron de docs/dron-minimo.md para `rmap sim` (dron: ideal).
 
   - Cámara de profundidad al frente: la de x500_depth (OAK-D Lite, 73°), igual
     que x500_depth_vio, en el mismo lugar y con el mismo tópico
@@ -22,7 +22,7 @@
     a /gz/tfluna/scan para el mapper.
 
   Se usa con el airframe 4001 (x500) y GPS y visión apagados: ver
-  launch_sim_gazebo.sh (SENSOR=ideal, POSICION=flujo).
+  scripts/launch_sim_gazebo.sh (SENSOR=ideal, POSICION=flujo).
 -->
 <sdf version="1.9">
   <model name="x500_ideal">
@@ -122,7 +122,8 @@
               <min_angle>0</min_angle><max_angle>0</max_angle></vertical>
           </scan>
           <range><min>0.2</min><max>8.0</max><resolution>0.01</resolution></range>
-          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.02</stddev></noise>
+          <!-- Hoja de datos: ±6 cm hasta 3 m (≈ 2σ con σ 3 cm) -->
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.03</stddev></noise>
         </ray>
         <always_on>1</always_on>
         <visualize>false</visualize>
