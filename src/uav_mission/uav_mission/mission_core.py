@@ -77,7 +77,7 @@ DEFAULTS = {
     'land_at_end': True,
     'waypoint_hold': 0.0,               # s quieto en cada waypoint (etapa `hover` de las pruebas)
     # Qué misiones se pueden empezar: todas | ninguna | una lista separada por
-    # comas de waypoints, mapeo, ruta. Lo fija cada etapa de `./sala.sh hitl`
+    # comas de waypoints, mapeo, ruta. Lo fija cada etapa de `rmap hitl`
     # (p. ej. en `hover` no se puede mapear).
     'allowed_missions': 'todas',
     # --- vuelo ---

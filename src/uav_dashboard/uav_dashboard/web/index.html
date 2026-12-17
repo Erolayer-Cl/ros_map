@@ -452,7 +452,7 @@ function render() {
   const i = S.info || {};
   $("info").textContent = [i.stage ? "etapa " + i.stage : "", i.source, i.scenario, i.sensor]
     .filter(Boolean).join(" · ");
-  // El botón de la prueba por waypoints sólo existe en las etapas de ./sala.sh hitl.
+  // El botón de la prueba por waypoints sólo existe en las etapas de rmap hitl.
   $("startbtn").hidden = !i.stage;
   $("alt").textContent = fmt(S.pose ? S.pose.alt : st.altitude, " m");
   $("speed").textContent = fmt(st.ground_speed, " m/s");

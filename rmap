@@ -1,30 +1,59 @@
 #!/bin/bash
-# Un solo comando para mapear una sala. Todo se configura en config/sala.yaml.
+# rmap (Room MAPper): un solo comando para mapear una sala con el dron.
+# Todo se configura en config/sala.yaml. `rmap install` lo deja usable desde
+# cualquier carpeta (si no: ./rmap desde la raíz del repo).
 #
-#   ./sala.sh sitl         simulación completa (Gazebo + PX4 SITL); el dron despega y mapea solo
-#                          (gazebo = sitl, nombre viejo)
-#   ./sala.sh mapear       lo mismo, pero SIEMPRE despega y mapea solo; guarda el mapa en ~/ros_map_mapas
-#   ./sala.sh mapas        lista los mapas guardados (nombre, fecha, paredes)
-#   ./sala.sh ruta <mapa>  simulación con ese mapa cargado, el dron en tierra esperando:
-#                          en el panel se marcan los puntos y se vuela la ruta (docs/mapa-y-ruta.md)
-#   ./sala.sh falso        simulación liviana sin Gazebo (PX4 y sensor falsos, sólo ROS 2)
-#   ./sala.sh dron         en la Jetson del dron real: agente uXRCE-DDS por serie + stack + panel
-#   ./sala.sh hitl <etapa> prueba física por etapas (banco, a_mano, manual, hover, obstaculo,
-#                          sala): chequeo previo, límites, grabación (docs/pruebas-fisicas.md)
-#   ./sala.sh repetir <carpeta>  vuelve a pasar una grabación por el mapper y el panel
-#   ./sala.sh parar        corta todo (la misión aterriza primero)
-#   ./sala.sh revisar      revisa config/sala.yaml sin volar
-#   ./sala.sh certificado  crea (o muestra) el certificado HTTPS del panel
+# SIMULAR
+#   rmap sim                   Gazebo + PX4 SITL; el dron despega y mapea solo según sala.yaml
+#   rmap map [escenario]       lo mismo, pero SIEMPRE despega y mapea; guarda en ~/ros_map_mapas/
+#   rmap route <mapa> [esc.]   simulación con un mapa cargado: puntos en el panel y "Volar ruta"
+#   rmap fake                  simulación liviana sin Gazebo (PX4 y sensor falsos, sólo ROS 2)
+#   rmap scenarios             lista las casas/salas que se pueden simular
+#   rmap stop                  corta todo (la misión aterriza primero)
 #
-# Otro archivo: SALA=/ruta/otra_sala.yaml ./sala.sh sitl
+# MAPAS
+#   rmap maps                  lista los mapas guardados (nombre, fecha, paredes)
+#   rmap view [mapa] [png|svg] abre la imagen de un mapa (sin nombre: el último)
+#   rmap open                  abre la carpeta de los mapas
+#
+# DRON REAL (en la Jetson)
+#   rmap drone                 agente uXRCE-DDS por serie + mapper + misión + panel
+#   rmap hitl <etapa>          prueba física por etapas: banco, a_mano, manual, hover,
+#                              obstaculo, sala (docs/pruebas-fisicas.md)
+#   rmap replay <carpeta>      vuelve a pasar una grabación por el mapper y el panel
+#
+# HERRAMIENTAS
+#   rmap check                 revisa config/sala.yaml sin volar
+#   rmap build                 colcon build --symlink-install
+#   rmap test [quick|robust|all]   pruebas (sin argumento: unitarias + robustez + 6 escenarios)
+#   rmap cert                  crea (o muestra) el certificado HTTPS del panel
+#   rmap install               enlace en ~/.local/bin/rmap + autocompletado con Tab
+#   rmap help                  esta ayuda
+#
+# Otro archivo: SALA=/ruta/otra_sala.yaml rmap sim
 # Variables: ROS_SETUP, INSTALL_DIR (install/ del workspace), PX4_DIR, LOG_DIR,
-#   PRUEBAS (~/ros_map_pruebas), VELOCIDAD (repetir), PX4_SITL=1 (ensayar hitl en la compu
-#   con `STACK=0 ./launch_sim_gazebo.sh` corriendo en otra terminal).
+#   MAPAS_DIR (~/ros_map_mapas), PRUEBAS (~/ros_map_pruebas), VELOCIDAD (replay),
+#   PX4_SITL=1 (ensayar hitl en la compu con `STACK=0 scripts/launch_sim_gazebo.sh`
+#   corriendo en otra terminal).
 # El panel queda en https://<ip>:8443/ (puerto en sala.yaml). El navegador avisa
 # la primera vez porque el certificado es autofirmado: "Avanzado" -> "Continuar".
 set -eo pipefail
 
-DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# readlink -f: `rmap install` lo enlaza desde ~/.local/bin; la raíz es la del archivo real.
+DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+MAPAS_DIR="${MAPAS_DIR:-$HOME/ros_map_mapas}"
+# Subcomandos (los usa el autocompletado de `rmap install`).
+COMANDOS="sim map route fake scenarios stop maps view open drone hitl replay check build test cert install help"
+# Nombres viejos en español (y sitl/gazebo): siguen andando pero no salen en la
+# ayuda ni en el autocompletado. Los mensajes del panel y de hitl.py ya usan los nuevos.
+declare -A ALIAS=(
+  [sitl]=sim [gazebo]=sim [mapear]=map [ruta]=route [falso]=fake [escenarios]=scenarios
+  [parar]=stop [mapas]=maps [ver]=view [carpeta]=open [dron]=drone [repetir]=replay
+  [revisar]=check [compilar]=build [probar]=test [certificado]=cert [instalar]=install
+  [ayuda]=help
+)
+# Lo mismo para el tipo de prueba de `rmap test`.
+declare -A TEST_ALIAS=([rapido]=quick [robustez]=robust [todo]=all)
 SALA="${SALA:-$DIR/config/sala.yaml}"
 SALA=$(cd "$(dirname "$SALA")" && pwd)/$(basename "$SALA")
 ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
@@ -59,6 +88,43 @@ aviso_panel() {
   echo "🖥️  Panel: $proto://localhost:$(valor panel.puerto)/  (desde otra PC: $proto://${ip:-<ip>}:$(valor panel.puerto)/)"
 }
 
+# La ayuda es la cabecera de este archivo (hasta la primera línea sin '#').
+ayuda() { sed -n '2,/^[^#]/p' "$DIR/rmap" | sed '$d' | sed 's/^# \{0,1\}//'; }
+
+# Abre un archivo o carpeta con el visor del sistema. En WSL, el de Windows.
+abrir() {
+  local destino=$1
+  if command -v wslview >/dev/null; then
+    wslview "$destino"
+  elif grep -qi microsoft /proc/version 2>/dev/null && command -v explorer.exe >/dev/null; then
+    explorer.exe "$(wslpath -w "$destino")" || true   # explorer.exe sale con 1 aunque abra bien
+  elif command -v xdg-open >/dev/null; then
+    xdg-open "$destino" >/dev/null 2>&1 &
+  else
+    echo "No hay visor gráfico: el archivo está en $destino"
+    return
+  fi
+  echo "🖼️  $destino"
+}
+
+# Imagen de un mapa guardado: $1 = nombre (vacío = el último), $2 = png | svg.
+imagen_mapa() {
+  local nombre=$1 formato=${2:-png}
+  case "$formato" in png|svg) ;; *) echo "❌ Formato '$formato': png o svg" >&2; return 1 ;; esac
+  if [ -z "$nombre" ]; then
+    # El último: el *_grid.npz más nuevo (uno por mapa guardado).
+    nombre=$(ls -t "$MAPAS_DIR"/*_grid.npz 2>/dev/null | head -1)
+    [ -n "$nombre" ] || { echo "❌ No hay mapas en $MAPAS_DIR (se guardan al terminar un mapeo)" >&2; return 1; }
+    nombre=$(basename "$nombre" _grid.npz)
+  fi
+  nombre=${nombre%_grid.npz}
+  nombre=${nombre%.png}
+  nombre=${nombre%.svg}
+  local archivo="$MAPAS_DIR/$nombre.$formato"
+  [ -f "$archivo" ] || { echo "❌ No existe $archivo. Los mapas: rmap maps" >&2; return 1; }
+  echo "$archivo"
+}
+
 # Etapas de las pruebas físicas (uav_mission/hitl.py).
 hitl_py() { python3 -m uav_mission.hitl --pruebas "$PRUEBAS" "$@"; }
 PRUEBAS="${PRUEBAS:-$HOME/ros_map_pruebas}"
@@ -80,7 +146,7 @@ cerrar_todo() {
   PIDS=()
 }
 
-# Ensayo en la compu: PX4_SITL=1 con `STACK=0 ./launch_sim_gazebo.sh` corriendo
+# Ensayo en la compu: PX4_SITL=1 con `STACK=0 scripts/launch_sim_gazebo.sh` corriendo
 # (ese ya tiene su agente, Gazebo y los sensores). Si no, el dron real.
 ensayo() { [ "${PX4_SITL:-0}" = "1" ]; }
 
@@ -88,7 +154,7 @@ ensayo() { [ "${PX4_SITL:-0}" = "1" ]; }
 iniciar_agente() {
   local carpeta=$1
   if ensayo; then
-    echo "🧪 Ensayo contra PX4 SITL: se usa el agente de launch_sim_gazebo.sh"
+    echo "🧪 Ensayo contra PX4 SITL: se usa el agente de scripts/launch_sim_gazebo.sh"
     esperar_px4 "$carpeta"
     return
   fi
@@ -133,13 +199,26 @@ lanzar_stack() {
   PIDS+=($!)
 }
 
-case "${1:-}" in
-  revisar)
+# El comando en su nombre en inglés (los alias en español se traducen acá).
+CMD="${1:-}"
+[ -n "$CMD" ] && CMD="${ALIAS[$CMD]:-$CMD}"   # bash no acepta una clave vacía
+[ $# -gt 0 ] && shift
+set -- "$CMD" "$@"
+
+case "$1" in
+  check)
     revisar
     ;;
 
-  mapas)
-    python3 - "${MAPAS_DIR:-$HOME/ros_map_mapas}" <<'PY'
+  scenarios)
+    echo "Escenarios (rmap map <nombre>):"
+    for f in "$DIR"/src/uav_sim/scenarios/*.yaml; do
+      echo "  $(basename "$f" .yaml)  —  $(sed -n 's/^descripcion: *//p;s/^descripción: *//p' "$f" | head -1 | cut -c1-70)"
+    done
+    ;;
+
+  maps)
+    python3 - "$MAPAS_DIR" <<'PY'
 import sys
 from uav_wall_mapping.prior_map import list_maps
 maps = list_maps(sys.argv[1])
@@ -150,17 +229,24 @@ for m in maps:
 PY
     ;;
 
-  sitl|gazebo|mapear|ruta)
-    if [ "$1" = "ruta" ]; then
-      NOMBRE="${2:-}"
-      [ -n "$NOMBRE" ] || { echo "❌ Uso: ./sala.sh ruta <mapa>   (los nombres: ./sala.sh mapas)"; exit 1; }
-      [ -f "${MAPAS_DIR:-$HOME/ros_map_mapas}/${NOMBRE%_grid.npz}_grid.npz" ] \
-        || { echo "❌ No existe el mapa '$NOMBRE'. Los que hay: ./sala.sh mapas"; exit 1; }
+  sim|map|route)
+    # Escenario elegido en la línea de comandos: rmap map <esc> | rmap route <mapa> <esc>
+    ELEGIDO=""
+    [ "$1" = "map" ] && ELEGIDO="${2:-}"
+    [ "$1" = "route" ] && ELEGIDO="${3:-}"
+    if [ -n "$ELEGIDO" ] && [ ! -f "$DIR/src/uav_sim/scenarios/$ELEGIDO.yaml" ]; then
+      echo "❌ No existe el escenario '$ELEGIDO'. Los que hay: rmap scenarios"; exit 1
     fi
-    if [ "$1" = "mapear" ] || [ "$1" = "ruta" ]; then
+    if [ "$1" = "route" ]; then
+      NOMBRE="${2:-}"
+      [ -n "$NOMBRE" ] || { echo "❌ Uso: rmap route <mapa>   (los nombres: rmap maps)"; exit 1; }
+      [ -f "$MAPAS_DIR/${NOMBRE%_grid.npz}_grid.npz" ] \
+        || { echo "❌ No existe el mapa '$NOMBRE'. Los que hay: rmap maps"; exit 1; }
+    fi
+    if [ "$1" = "map" ] || [ "$1" = "route" ]; then
       # Copia de sala.yaml con lo que pide el modo; la del usuario no se toca.
       COPIA=$(mktemp /tmp/sala_XXXXXX.yaml)
-      if [ "$1" = "ruta" ]; then
+      if [ "$1" = "route" ]; then
         sed -e "s|^  mapa_previo: .*|  mapa_previo: '${NOMBRE%_grid.npz}'|" \
             -e 's|^  arranque_automatico: .*|  arranque_automatico: false|' "$SALA" > "$COPIA"
         grep -q "^  mapa_previo: '" "$COPIA" || { echo "❌ Falta 'mapa_previo:' en $SALA"; exit 1; }
@@ -168,6 +254,7 @@ PY
         sed -e 's|^  arranque_automatico: .*|  arranque_automatico: true|' \
             -e "s|^  mapa_previo: .*|  mapa_previo: ''|" "$SALA" > "$COPIA"
       fi
+      [ -n "$ELEGIDO" ] && sed -i "s|^  escenario: .*|  escenario: $ELEGIDO|" "$COPIA"
       SALA="$COPIA"
     fi
     revisar >/dev/null
@@ -175,25 +262,25 @@ PY
     aviso_panel
     ventana=$(valor simulacion.ventana)
     auto=$(valor simulacion.arranque_automatico)
-    [ "$1" = "ruta" ] && echo "🗺️  Mapa cargado: $NOMBRE. Panel → 'Marcar puntos' → 'Revisar ruta' → 'Volar ruta'"
+    [ "$1" = "route" ] && echo "🗺️  Mapa cargado: $NOMBRE. Panel → 'Marcar puntos' → 'Revisar ruta' → 'Volar ruta'"
     export SALA
     ESCENARIO=$(valor simulacion.escenario) SENSOR=$(valor simulacion.dron) \
     POSICION=$(valor simulacion.posicion_efectiva) PANEL_PORT=$(valor panel.puerto) \
     HEADLESS=$([ "$ventana" = "true" ] && echo 0 || echo 1) \
     AUTO=$([ "$auto" = "true" ] && echo 1 || echo 0) \
-      exec "$DIR/launch_sim_gazebo.sh"
+      exec bash "$DIR/scripts/launch_sim_gazebo.sh"
     ;;
 
-  falso)
+  fake)
     revisar >/dev/null
     ros_listo
     aviso_panel
     auto=$(valor simulacion.arranque_automatico)
     export SALA
-    AUTO=$auto exec "$DIR/launch_fake_sim.sh" "$(valor simulacion.escenario)"
+    AUTO=$auto exec bash "$DIR/scripts/launch_fake_sim.sh" "$(valor simulacion.escenario)"
     ;;
 
-  dron)
+  drone)
     revisar >/dev/null
     python3 -m uav_mission.sala "$SALA" --vuelo-autonomo || exit 1
     ros_listo
@@ -212,7 +299,7 @@ PY
     etapa="${2:-}"
     if [ -z "$etapa" ]; then
       hitl_py --lista
-      echo; echo "Uso: ./sala.sh hitl <etapa>   (en orden; docs/pruebas-fisicas.md)"
+      echo; echo "Uso: rmap hitl <etapa>   (en orden; docs/pruebas-fisicas.md)"
       exit 1
     fi
     revisar >/dev/null
@@ -292,13 +379,13 @@ PY
     else
       read -r -p "¿Qué pasó? (queda en la carpeta) " que
       echo "$que" > "$CARPETA/que_paso.txt"
-      echo "📋 Revisar en la compu: ./sala.sh repetir $CARPETA"
+      echo "📋 Revisar en la compu: rmap replay $CARPETA"
     fi
     ;;
 
-  repetir)
+  replay)
     CARPETA="${2:-}"
-    [ -d "$CARPETA/grabacion" ] || { echo "Uso: ./sala.sh repetir <carpeta de ~/ros_map_pruebas>"; exit 1; }
+    [ -d "$CARPETA/grabacion" ] || { echo "Uso: rmap replay <carpeta de ~/ros_map_pruebas>"; exit 1; }
     CARPETA=$(cd "$CARPETA" && pwd)
     ros_listo
     # La config y el perfil del mapper de esa prueba, no los de hoy.
@@ -319,16 +406,67 @@ PY
     wait
     ;;
 
-  parar)
-    exec "$DIR/stop_sim.sh"
+  stop)
+    exec bash "$DIR/scripts/stop_sim.sh"
     ;;
 
-  certificado)
+  view)
+    archivo=$(imagen_mapa "${2:-}" "${3:-png}") || exit 1
+    abrir "$archivo"
+    ;;
+
+  open)
+    mkdir -p "$MAPAS_DIR"
+    abrir "$MAPAS_DIR"
+    ;;
+
+  build)
+    # shellcheck disable=SC1090
+    [ -f "$ROS_SETUP" ] && source "$ROS_SETUP"
+    cd "$DIR" && colcon build --symlink-install
+    ;;
+
+  test)
+    tipo="${2:-}"
+    [ -n "$tipo" ] && tipo="${TEST_ALIAS[$tipo]:-$tipo}"
+    case "$tipo" in
+      "") exec bash "$DIR/scripts/run_tests.sh" ;;
+      quick) exec bash "$DIR/scripts/run_tests.sh" rapido ;;
+      robust) exec bash "$DIR/scripts/run_tests.sh" robustez ;;
+      all) TODOS=1 exec bash "$DIR/scripts/run_tests.sh" ;;
+      *) echo "❌ Uso: rmap test [quick|robust|all]"; exit 1 ;;
+    esac
+    ;;
+
+  install)
+    # Enlace (no copia): rmap sigue leyendo config/ y scripts/ de este repo.
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$DIR/rmap" "$HOME/.local/bin/rmap"
+    echo "✅ rmap -> $DIR/rmap (en ~/.local/bin)"
+    linea="complete -W \"$COMANDOS\" rmap   # autocompletado de rmap"
+    if ! grep -q "autocompletado de rmap" "$HOME/.bashrc" 2>/dev/null; then
+      echo "$linea" >> "$HOME/.bashrc"
+      echo "✅ Autocompletado con Tab agregado a ~/.bashrc"
+    else
+      sed -i "s|^complete -W .* rmap   # autocompletado de rmap$|$linea|" "$HOME/.bashrc"
+    fi
+    case ":$PATH:" in
+      *":$HOME/.local/bin:"*) echo "Abrí una terminal nueva (o: source ~/.bashrc) y usá: rmap help" ;;
+      *) echo "⚠️  ~/.local/bin no está en el PATH: agregá a ~/.bashrc  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+    esac
+    ;;
+
+  help|-h|--help)
+    ayuda
+    ;;
+
+  cert)
     python3 -m uav_dashboard.certs
     ;;
 
   *)
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+    [ -n "${1:-}" ] && echo "❌ No existe el comando '$1'." && echo
+    ayuda
     exit 1
     ;;
 esac

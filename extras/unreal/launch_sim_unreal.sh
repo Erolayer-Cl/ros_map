@@ -17,7 +17,7 @@ ESCENARIO="${ESCENARIO:-}"
 LIDAR_PITCH="${LIDAR_PITCH:-0.0}"
 ROS_SETUP="/opt/ros/${ROS_DISTRO:-humble}/setup.bash"
 
-# Extra: Unreal + Cosys-AirSim. Lo principal es Gazebo (../../sala.sh gazebo).
+# Extra: Unreal + Cosys-AirSim. Lo principal es Gazebo (../../rmap sim).
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)   # raíz del repo
 UAV_LAB_DIR=$(cd "$SCRIPT_DIR/../.." && pwd)
 WS_DIR="$SCRIPT_DIR"
@@ -36,7 +36,7 @@ if [ -n "$TMUX_SERVER_PID" ]; then
   sudo prlimit --pid="$TMUX_SERVER_PID" --rtprio=99:99 2>/dev/null || true
 fi
 
-"$SCRIPT_DIR/stop_sim.sh" >/dev/null 2>&1 || true
+"$SCRIPT_DIR/scripts/stop_sim.sh" >/dev/null 2>&1 || true
 sleep 1
 
 echo "⚠️  Abrí el proyecto en Unreal (con AirSimGameMode y el settings.json de"

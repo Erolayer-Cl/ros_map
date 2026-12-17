@@ -7,7 +7,7 @@
   `ros2 topic list` se cuelga esperando al daemon. Por memoria compartida sí.
 
   Lo usan MicroXRCEAgent (Fast DDS 2.12, que no entiende
-  FASTDDS_BUILTIN_TRANSPORTS) y los nodos de Jazzy/Humble. launch_sim_gazebo.sh
+  FASTDDS_BUILTIN_TRANSPORTS) y los nodos de Jazzy/Humble. scripts/launch_sim_gazebo.sh
   lo activa solo en WSL; a mano, en cada terminal:
     export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/config/fastdds_shm.xml
     ros2 daemon stop

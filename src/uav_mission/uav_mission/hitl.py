@@ -1,4 +1,4 @@
-"""Pruebas físicas por etapas (`./sala.sh hitl <etapa>`).
+"""Pruebas físicas por etapas (`rmap hitl <etapa>`).
 
 Idea: el primer vuelo real no es "mapear la sala". Se avanza de a un paso, y
 cada paso prueba UNA cosa nueva con el menor riesgo posible:
@@ -299,7 +299,7 @@ def cloud_topic(mapper_config_path):
 
 
 # Qué se graba en cada prueba. Las ENTRADAS del mapper se reproducen con
-# `./sala.sh repetir`; las SALIDAS sólo se guardan para comparar (si se
+# `rmap replay`; las SALIDAS sólo se guardan para comparar (si se
 # reprodujeran, pisarían lo que calcula el mapper nuevo).
 PX4_INPUTS = (
     '/fmu/out/vehicle_local_position_v1',
@@ -322,7 +322,7 @@ STACK_OUTPUTS = (
 
 
 def replay_topics(profiles, simulated=False):
-    """Lo que `./sala.sh repetir` le vuelve a dar al mapper.
+    """Lo que `rmap replay` le vuelve a dar al mapper.
 
     `profiles`: archivos del perfil del mapper, separados por coma (el perfil
     y sus agregados, p. ej. el del TF-Luna). En un ensayo con Gazebo también
@@ -338,7 +338,7 @@ def replay_topics(profiles, simulated=False):
 
 
 def record_topics(profiles, simulated=False):
-    """Todo lo que graba `./sala.sh hitl`: entradas + contexto + salidas."""
+    """Todo lo que graba `rmap hitl`: entradas + contexto + salidas."""
     return replay_topics(profiles, simulated) + list(PX4_CONTEXT) + list(STACK_OUTPUTS)
 
 
@@ -382,7 +382,7 @@ def missing_before(stage, approvals):
 
 
 # ---------------------------------------------------------------------------
-# Línea de comandos (la usa sala.sh)
+# Línea de comandos (la usa rmap)
 # ---------------------------------------------------------------------------
 ICONS = {OK: '✅', WARN: '⚠️ ', FAIL: '❌'}
 

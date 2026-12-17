@@ -19,14 +19,14 @@ todos los parámetros de `airsim_node` explícitos. Acá sólo cambia el
 
 1. **Offline, sin ROS ni Unreal** (segundos, cualquier PC con Python 3 + numpy + pyyaml):
    ```bash
-   ./run_tests.sh                                      # todo
+   rmap test                                      # todo
    PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim \
      python3 -m uav_sim.closed_loop --escenario 06_habitacion --salida /tmp/mapas
    ```
    Deja en `/tmp/mapas` el PNG/SVG/JSON del mapa que *debería* salir en Unreal.
 2. **ROS 2 sin Unreal** (prueba los nodos de verdad, sin GPU):
    ```bash
-   ./launch_fake_sim.sh 06_habitacion
+   scripts/launch_fake_sim.sh 06_habitacion
    ros2 service call /mission/map std_srvs/srv/Trigger
    ```
 3. **Unreal**: lo de esta guía.
@@ -214,7 +214,7 @@ Copiar un YAML de `src/uav_sim/scenarios/` y editarlo (tipos `caja`,
 docstring de `uav_sim/scenario.py`). Recompilar (`colcon build --packages-select uav_sim`)
 o pasar la ruta completa: `spawn_scenario --escenario /ruta/mi_caso.yaml`.
 Conviene correrlo primero offline (`sim_offline --escenario /ruta/mi_caso.yaml`)
-y agregar un bloque `esperado:` para que `run_tests.sh` lo verifique siempre.
+y agregar un bloque `esperado:` para que `scripts/run_tests.sh` lo verifique siempre.
 
 ---
 

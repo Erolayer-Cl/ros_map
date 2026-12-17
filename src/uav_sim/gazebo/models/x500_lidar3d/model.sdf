@@ -5,7 +5,7 @@
     PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500_lidar3d PX4_GZ_STANDALONE=1 \
       PX4_GZ_WORLD=casa_cerrada ./build/px4_sitl_default/bin/px4
 
-  (4001 = airframe del x500; launch_sim_gazebo.sh lo hace solo).
+  (4001 = airframe del x500; scripts/launch_sim_gazebo.sh lo hace solo).
 
   El lidar publica en gz /lidar (LaserScan del canal central) y /lidar/points
   (PointCloudPacked, marco del sensor, ejes FLU = x adelante, y izquierda,
@@ -16,7 +16,7 @@
 
   OdometryPublisher publica /model/x500_lidar3d_0/odometry_with_covariance (pose
   exacta). El gz_bridge de PX4 la pasa a vehicle_visual_odometry: con
-  POSICION=vision (por defecto en launch_sim_gazebo.sh) el EKF la usa como
+  POSICION=vision (por defecto en scripts/launch_sim_gazebo.sh) el EKF la usa como
   visión externa en vez de GPS, como lo haría el dron real en interiores con
   VIO o captura de movimiento. Con POSICION=gps el EKF la ignora.
 -->

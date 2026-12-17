@@ -51,4 +51,4 @@ débil) y ve las paredes lisas: es la compra que recomienda la fase C.
   `mission_node` y `fake_px4_world` sin ROS instalado. `run_nodes.py` vuela una
   misión; `run_inject.py <escenario> <s> <basura/s>` además inyecta mensajes
   rotos en vuelo y pasa si termina DONE sin choque ni setpoints no finitos.
-- `./run_tests.sh robustez` corre los dos. Ver docs/hardening.md.
+- `rmap test robust` corre los dos. Ver docs/hardening.md.

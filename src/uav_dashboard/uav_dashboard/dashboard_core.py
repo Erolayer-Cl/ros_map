@@ -45,7 +45,7 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 
 # Órdenes que entiende el panel: nombre -> (etiqueta, servicio ROS que llama el nodo).
 # "start" es la misión por waypoints: el botón sólo se ve en las etapas de
-# `./sala.sh hitl` que la usan (hover, obstaculo). Fuera de una etapa la misión
+# `rmap hitl` que la usan (hover, obstaculo). Fuera de una etapa la misión
 # del dron real sólo permite mapear y volar rutas (allowed_missions), así que
 # no hace nada.
 COMMANDS = {

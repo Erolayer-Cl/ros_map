@@ -7,7 +7,7 @@
     ros2 launch uav_sim fake_sim.launch.py escenario:=05_trampa_U auto:=true
 
 Panel de control: https://localhost:8443/ (panel_port:=0 lo apaga).
-Normalmente se usa a través de `./sala.sh falso` (pasa sala:=config/sala.yaml).
+Normalmente se usa a través de `rmap fake` (pasa sala:=config/sala.yaml).
 También: foxglove_bridge (ros2 launch foxglove_bridge foxglove_bridge_launch.xml)
 y en Foxglove los paneles 3D (/map, /walls/markers, /fake_world/markers,
 /map/cloud, /mission/path) y Plot de /mission/status.

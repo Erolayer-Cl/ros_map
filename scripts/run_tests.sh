@@ -1,11 +1,11 @@
 #!/bin/bash
 # Todas las pruebas, sin ROS ni Unreal (sólo python3 + numpy + pyyaml).
-#   ./run_tests.sh              # unitarias + robustez + 6 escenarios de lazo cerrado (~2 min)
-#   TODOS=1 ./run_tests.sh      # los 14 escenarios (~3 min)
-#   ./run_tests.sh rapido       # sólo unitarias (segundos)
-#   ./run_tests.sh robustez     # fuzzer + los 3 nodos con mensajes basura en vuelo (~1 min)
+#   rmap test              # unitarias + robustez + 6 escenarios de lazo cerrado (~2 min)
+#   rmap test all         # los 18 escenarios (~4 min)
+#   rmap test quick       # sólo unitarias (segundos)
+#   rmap test robust     # fuzzer + los 3 nodos con mensajes basura en vuelo (~1 min)
 set -eo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."   # raíz del repo
 robustez() {
   echo "== robustez: fuzzer de la lógica pura"
   python3 qa/fuzz/fuzz_core.py | tail -1

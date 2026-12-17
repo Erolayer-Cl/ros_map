@@ -1,18 +1,18 @@
 #!/bin/bash
 # Simulación con Gazebo Harmonic + PX4 v1.17 SITL + este stack + panel HTTP.
 #
-# Normalmente se usa `./sala.sh gazebo`, que lee config/sala.yaml y llama a esto.
+# Normalmente se usa `rmap sim`, que lee config/sala.yaml y llama a esto.
 #
-#   ./launch_sim_gazebo.sh                         # casa cerrada, dron con lidar 3D
-#   SENSOR=ideal ./launch_sim_gazebo.sh            # el dron recomendado: cámara + flujo óptico + TF-Luna
-#   SENSOR=actual ./launch_sim_gazebo.sh           # el dron de hoy: estéreo pasiva IMX219-83 (SGBM)
-#   SENSOR=actual_tfluna ./launch_sim_gazebo.sh    # el de hoy + TF-Luna al frente
-#   SENSOR=camara ./launch_sim_gazebo.sh           # x500_depth: cámara de profundidad al frente
-#   ESCENARIO=06_habitacion ./launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
-#   HEADLESS=1 ./launch_sim_gazebo.sh              # sin ventana de Gazebo (sólo servidor)
-#   GZ_RENDER=cpu ./launch_sim_gazebo.sh           # render por software (si d3d12 falla en WSL2)
-#   AUTO=1 ./launch_sim_gazebo.sh                  # la misión de mapeo arranca sola
-#   POSICION=gps ./launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión;
+#   scripts/launch_sim_gazebo.sh                         # casa cerrada, dron con lidar 3D
+#   SENSOR=ideal scripts/launch_sim_gazebo.sh            # el dron recomendado: cámara + flujo óptico + TF-Luna
+#   SENSOR=actual scripts/launch_sim_gazebo.sh           # el dron de hoy: estéreo pasiva IMX219-83 (SGBM)
+#   SENSOR=actual_tfluna scripts/launch_sim_gazebo.sh    # el de hoy + TF-Luna al frente
+#   SENSOR=camara scripts/launch_sim_gazebo.sh           # x500_depth: cámara de profundidad al frente
+#   ESCENARIO=06_habitacion scripts/launch_sim_gazebo.sh # cualquier escenario de src/uav_sim/scenarios
+#   HEADLESS=1 scripts/launch_sim_gazebo.sh              # sin ventana de Gazebo (sólo servidor)
+#   GZ_RENDER=cpu scripts/launch_sim_gazebo.sh           # render por software (si d3d12 falla en WSL2)
+#   AUTO=1 scripts/launch_sim_gazebo.sh                  # la misión de mapeo arranca sola
+#   POSICION=gps scripts/launch_sim_gazebo.sh            # EKF con GPS simulado (por defecto: visión;
 #                                                  # con SENSOR=ideal, flujo óptico)
 #
 # Después: abrir https://localhost:8443/ y apretar "Mapear sala" (o
@@ -27,12 +27,18 @@
 #      misión y panel
 #
 # Variables: PX4_DIR (por defecto <UAV_lab>/dependencias/PX4-Autopilot, ver
-# setup_workspace.sh), AGENT (MicroXRCEAgent), PANEL_PORT (8443), LOG_DIR,
+# scripts/setup_workspace.sh), AGENT (MicroXRCEAgent), PANEL_PORT (8443), LOG_DIR,
 # ROS_SETUP, INSTALL_DIR (install/ de este workspace), SALA (config/sala.yaml:
 # altura, velocidad, tamaño del dron y panel; el área es la del escenario).
+#
+# Otro dron (de extras/, p. ej. extras/dron_lab/sim.sh) con los sensores de SENSOR:
+#   EXTRA_DIR      carpeta con models/<modelo>/ y airframes/<n>_gz_<modelo>
+#   EXTRA_MODEL    nombre del modelo de Gazebo (en vez del x500 del SENSOR)
+#   EXTRA_AIRFRAME número del airframe de PX4 (lo copia a la build de PX4)
+#   EXTRA_MAPPER   YAML del mapper con el montaje de sus sensores (ruta absoluta)
 set -eo pipefail
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)   # raíz del repo (el script está en scripts/)
 UAV_LAB_DIR=$(cd "$SCRIPT_DIR/../.." && pwd)
 ESCENARIO="${ESCENARIO:-15_casa_cerrada}"
 SENSOR="${SENSOR:-lidar}"
@@ -51,6 +57,9 @@ case "$SENSOR" in
   actual|actual_tfluna) MODEL=x500_estereo; AIRFRAME=4001 ;;  # IMX219-83 (+ TF-Luna)
   *) echo "❌ SENSOR=$SENSOR: tiene que ser ideal, actual, actual_tfluna, lidar o camara"; exit 1 ;;
 esac
+# Un dron de extras/ cambia el modelo y el airframe; los sensores siguen siendo los del SENSOR.
+MODEL="${EXTRA_MODEL:-$MODEL}"
+AIRFRAME="${EXTRA_AIRFRAME:-$AIRFRAME}"
 
 # Fuente de posición del EKF de PX4.
 #   vision: la pose de Gazebo (OdometryPublisher del modelo) entra como visión
@@ -75,7 +84,8 @@ case "$POSICION" in
                       PX4_PARAM_EKF2_HGT_REF=3 PX4_PARAM_EKF2_MAG_TYPE=5
                       PX4_PARAM_EKF2_EV_DELAY=0) ;;
   flujo)
-    [ "$SENSOR" = "ideal" ] || { echo "❌ POSICION=flujo necesita SENSOR=ideal"; exit 1; }
+    [ "$SENSOR" = "ideal" ] && [ -z "${EXTRA_MODEL:-}" ] \
+      || { echo "❌ POSICION=flujo necesita SENSOR=ideal (y su modelo, x500_ideal)"; exit 1; }
     EKF_PARAMS=(PX4_PARAM_SYS_HAS_GPS=0 PX4_PARAM_SIM_GPS_USED=0 PX4_PARAM_EKF2_GPS_CTRL=0
                 PX4_PARAM_EKF2_EV_CTRL=0 PX4_PARAM_SIM_GZ_EN_ODOM=0 PX4_PARAM_EKF2_OF_CTRL=1
                 PX4_PARAM_EKF2_RNG_CTRL=1 PX4_PARAM_EKF2_HGT_REF=0
@@ -124,6 +134,15 @@ if [ ! -x "$PX4_BIN" ]; then
 fi
 SHARE=$(ros2 pkg prefix uav_sim)/share/uav_sim
 mkdir -p "$LOG_DIR"
+# Airframe de un dron de extras/: PX4 los busca por número en su build. Se
+# copia en cada corrida: un `make` de PX4 lo borra.
+AIRFRAMES_DIR="$PX4_DIR/build/px4_sitl_default/etc/init.d-posix/airframes"
+if [ -n "${EXTRA_DIR:-}" ]; then
+  cp "$EXTRA_DIR"/airframes/* "$AIRFRAMES_DIR"/ 2>/dev/null || true
+fi
+if ! ls "$AIRFRAMES_DIR/${AIRFRAME}_"* >/dev/null 2>&1; then
+  echo "❌ PX4 no tiene el airframe $AIRFRAME ($AIRFRAMES_DIR)"; exit 1
+fi
 
 # --- 1. mundo ---
 WORLD=$(python3 -c "from uav_sim.gazebo_world import world_name_for; print(world_name_for('$ESCENARIO'))")
@@ -132,7 +151,7 @@ ros2 run uav_sim scenario_to_sdf --escenario "$ESCENARIO" -o "$WORLD_SDF" >/dev/
 echo "🌍 Mundo '$WORLD' (escenario $ESCENARIO) -> $WORLD_SDF"
 
 # Modelos: los de PX4 (x500, x500_depth, OakD-Lite...) y x500_lidar3d de este repo.
-export GZ_SIM_RESOURCE_PATH="$SHARE/gazebo/models:$PX4_DIR/Tools/simulation/gz/models:$PX4_DIR/Tools/simulation/gz/worlds${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+export GZ_SIM_RESOURCE_PATH="${EXTRA_DIR:+$EXTRA_DIR/models:}$SHARE/gazebo/models:$PX4_DIR/Tools/simulation/gz/models:$PX4_DIR/Tools/simulation/gz/worlds${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 
 PIDS=()
 cleanup() {
@@ -230,18 +249,19 @@ topic_list | grep -q /fmu/out/vehicle_local_position_v1 \
 # --- 5. stack ROS + panel ---
 AUTO_ARG=false; [ "${AUTO:-0}" = "1" ] && AUTO_ARG=true
 if [ "${STACK:-1}" = "0" ]; then
-  # Sólo Gazebo + PX4 + sensores: el stack lo lanza `PX4_SITL=1 ./sala.sh hitl <etapa>`.
+  # Sólo Gazebo + PX4 + sensores: el stack lo lanza `PX4_SITL=1 rmap hitl <etapa>`.
   ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" stack:=false \
     > "$LOG_DIR/ros.log" 2>&1 &
   PIDS+=($!)
-  echo "🧪 Sin stack (STACK=0). En otra terminal: PX4_SITL=1 ./sala.sh hitl <etapa>"
+  echo "🧪 Sin stack (STACK=0). En otra terminal: PX4_SITL=1 rmap hitl <etapa>"
   (sleep 15; report_render) &
   wait
   exit 0
 fi
 echo "🚁 Stack: mapper ($SENSOR, posición por $POSICION), misión y panel en https://localhost:$PANEL_PORT/"
 ros2 launch uav_sim gazebo.launch.py escenario:="$ESCENARIO" sensor:="$SENSOR" \
-  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" ${SALA:+sala:="$SALA"} posicion:="$POSICION" 2>&1 | tee "$LOG_DIR/ros.log" &
+  auto:="$AUTO_ARG" panel_port:="$PANEL_PORT" ${SALA:+sala:="$SALA"} posicion:="$POSICION" \
+  ${EXTRA_MAPPER:+mapper_extra:="$EXTRA_MAPPER"} 2>&1 | tee "$LOG_DIR/ros.log" &
 PIDS+=($!)
 echo "📋 Logs en $LOG_DIR (gazebo.log, px4.log, agent.log, ros.log). Ctrl-C para cerrar todo."
 (sleep 15; report_render) &
