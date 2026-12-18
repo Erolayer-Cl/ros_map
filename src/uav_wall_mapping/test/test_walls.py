@@ -11,7 +11,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from uav_wall_mapping.walls import FLAT, IRREGULAR, OBSTACLE, WallExtractor, fit_plane  # noqa: E402
+from uav_wall_mapping.walls import (FLAT, IRREGULAR, OBSTACLE, WallExtractor,  # noqa: E402
+                                    corner_pieces, fit_plane)
 
 RES = 0.15
 
@@ -155,6 +156,53 @@ class WallExtractorTest(unittest.TestCase):
         pts = np.vstack((segment((0, -6), (0, -0.5)), segment((0, 0.5), (0, 6))))
         walls = self.ex.extract(*raster(pts))
         self.assertEqual(kinds(walls), [FLAT, FLAT])
+
+    def test_corner_pieces_cut_between_long_legs(self):
+        """Una esquina biselada por RDP (arista corta en diagonal) se corta;
+        una pared de dientes cortos, no."""
+        bevel = [(0, 0), (6, 0), (7, 1), (7, 7)]
+        self.assertEqual(corner_pieces(bevel, 2.0, math.radians(50)), [(0, 1), (2, 3)])
+        teeth = [(0.8 * i, 0.4 * (i % 2)) for i in range(12)]
+        self.assertEqual(corner_pieces(teeth, 2.0, math.radians(50)), [(0, len(teeth) - 1)])
+        gentle = [(0, 0), (5, 0), (10, 2)]                      # 22°: no es esquina
+        self.assertEqual(corner_pieces(gentle, 2.0, math.radians(50)), [(0, 2)])
+
+    def test_irregular_walls_do_not_wrap_a_corner(self):
+        """Dos paredes con salientes que se juntan en un rincón: dos paredes
+        irregulares, no una polilínea que dobla (caso 18: salían de 20-30 m
+        dando la vuelta a la sala)."""
+        def bumpy(a, b, normal):
+            a, b, normal = np.asarray(a, float), np.asarray(b, float), np.asarray(normal, float)
+            u = (b - a) / np.linalg.norm(b - a)
+            out = [segment(a, b)]
+            for k in range(1, int(np.linalg.norm(b - a) / 2)):
+                p = a + u * 2.0 * k
+                out += [segment(p, p + 0.4 * normal), segment(p + 0.4 * normal, p + 0.4 * normal + 0.6 * u)]
+            return np.vstack(out)
+        pts = np.vstack((bumpy((0, 0), (10, 0), (0, 1)), bumpy((10, 0), (10, 10), (-1, 0))))
+        walls = self.ex.extract(*raster(pts, viewer=(5, 5)))
+        report = [(w.kind, round(w.length, 1)) for w in walls]
+        for w in walls:
+            span = np.ptp(np.asarray(w.vertices), axis=0)
+            self.assertLess(span.min(), 2.5, f'dobla la esquina: {report}')
+        self.assertGreaterEqual(sum(w.length > 6.0 for w in walls), 2, report)
+
+    def test_stereo_noise_bow_is_flat_with_stereo_limits(self):
+        """Pared recta de 4 m con el ruido de la estéreo a 3-4 m (σ 5 cm y una
+        flecha de 7 cm por el error que crece con la distancia): con los
+        límites del perfil estéreo (0.10 / 0.10) es plana; una curva de
+        verdad (cuarto de círculo de 1.8 m, el macetero del caso 16) no."""
+        ex = WallExtractor(resolution=RES, flat_max_rms=0.10, flat_max_bow=0.10)
+        flats = 0
+        for seed in range(10):
+            rng = np.random.default_rng(seed)
+            y = np.linspace(-2.0, 2.0, 200)
+            x = 4.0 + 0.07 * (1.0 - (y / 2.0) ** 2) + rng.normal(0, 0.05, len(y))
+            flats += kinds(ex.extract(*raster(np.column_stack((x, y))))) == [FLAT]
+        self.assertGreaterEqual(flats, 8)
+        t = np.linspace(0.0, math.pi / 2, 200)
+        arc = np.column_stack((10 - 1.8 * np.cos(t), -6 + 1.8 * np.sin(t)))
+        self.assertNotIn(FLAT, kinds(ex.extract(*raster(arc, viewer=(5, 0)))))
 
     def test_plane_tilt(self):
         rng = np.random.default_rng(1)

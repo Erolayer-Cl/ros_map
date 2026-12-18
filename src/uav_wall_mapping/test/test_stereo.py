@@ -8,7 +8,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from uav_wall_mapping.stereo import (MAX_SKEW_ERROR_PX, crop_left,  # noqa: E402
-                                     disparity_to_points, drop_padded_matches,
+                                     disparity_to_points, drop_depth_edges,
+                                     drop_padded_matches,
                                      focal_from_fov, image_to_gray, low_texture,
                                      max_pair_skew, pad_left, sgbm_settings)
 
@@ -123,6 +124,30 @@ class TestStereo(unittest.TestCase):
         np.testing.assert_array_equal(padded[:, :2], img[:, :1].repeat(2, axis=1))
         np.testing.assert_array_equal(crop_left(padded, 2), img)
         np.testing.assert_array_equal(pad_left(img, 0), img)
+
+    def test_drop_depth_edges(self):
+        """Una columna (d 20 px, ~1.3 m) delante de una pared (d 6.5 px, 4 m)
+        con la rampa de valores intermedios que deja SGBM en el borde: esos
+        puntos "voladores" se van; la columna y la pared quedan."""
+        row = np.full(60, 6.5, dtype=np.float32)
+        row[20:40] = 20.0
+        row[18:20] = (10.0, 15.0)                # rampa del borde izquierdo
+        row[40:42] = (15.0, 10.0)
+        disp = np.tile(row, (10, 1))
+        out = drop_depth_edges(disp)
+        finite = out[np.isfinite(out)]
+        self.assertFalse(np.any((finite > 7.0) & (finite < 19.0)))
+        self.assertTrue(np.isfinite(out[:, 25:35]).all())    # el centro de la columna
+        self.assertTrue(np.isfinite(out[:, :15]).all())      # la pared de fondo
+        self.assertEqual(float(disp[0, 18]), 10.0)           # no toca la entrada
+
+    def test_drop_depth_edges_keeps_a_slanted_wall(self):
+        """Una pared vista de costado cambia de a poco: no es un borde. Un
+        hueco (NaN) al lado tampoco borra nada."""
+        disp = np.tile(np.linspace(6.0, 30.0, W, dtype=np.float32), (8, 1))
+        disp[:, 100:110] = np.nan
+        out = drop_depth_edges(disp)
+        self.assertEqual(int(np.isnan(out).sum()), int(np.isnan(disp).sum()))
 
     def test_drop_padded_matches(self):
         disp = np.full((2, 10), 4.0, dtype=np.float32)

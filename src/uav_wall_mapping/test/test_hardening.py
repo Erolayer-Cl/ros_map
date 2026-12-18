@@ -135,6 +135,8 @@ class MapperConfigTest(unittest.TestCase):
                     # Mapa previo: ocupado firme pero corregible, libre débil.
                     {'prior_occupied_logodds': 0.5}, {'prior_occupied_logodds': 9.0},
                     {'prior_free_logodds': 0.1}, {'prior_free_logodds': -5.0},
+                    # Corte de irregulares en esquinas (walls.corner_pieces).
+                    {'walls': {'corner_angle_deg': 10.0}}, {'walls': {'corner_angle_deg': float('nan')}},
                     # ObstacleDistance de PX4 es de 72 sectores fijos.
                     {'px4_obstacle_output': True, 'sector_bins': 36}):
             with self.assertRaises(ValueError, msg=str(bad)):

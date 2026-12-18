@@ -19,6 +19,11 @@ import numpy as np
 MAX_SKEW_ERROR_PX = 0.25
 # rad/s de giro por debajo de los cuales el desfase no importa (dron quieto).
 MIN_YAW_RATE = 1e-3
+# Salto relativo de disparidad entre píxeles vecinos que ya es un borde de
+# profundidad (un objeto delante de su fondo). Una pared vista de costado
+# cambia < 5 % de un píxel al siguiente; el borde de una columna a 1.3 m
+# contra una pared a 4 m, ~70 %.
+MAX_DISPARITY_JUMP = 0.15
 
 
 def max_pair_skew(focal_px, yaw_rate, tolerance, max_error_px=MAX_SKEW_ERROR_PX):
@@ -75,6 +80,34 @@ def drop_padded_matches(disparity):
     cols = np.arange(d.shape[1], dtype=np.float32)[None, :]
     with np.errstate(invalid='ignore'):
         d[cols - d < 0.0] = np.nan
+    return d
+
+
+def drop_depth_edges(disparity, max_jump=MAX_DISPARITY_JUMP):
+    """NaN en los píxeles pegados a un borde de profundidad.
+
+    El bloque de SGBM mezcla el objeto y su fondo en el borde y da una
+    disparidad intermedia: puntos "voladores" en el aire, detrás del objeto.
+    En el caso 18 dejaban celdas ocupadas 0.4-0.8 m detrás de una columna
+    fina que la unían con una mesa: salía una "pared" que no existe. Se
+    descarta todo píxel cuya disparidad difiere de algún vecino (3x3) en más
+    de `max_jump` (relativo). Un vecino NaN no cuenta (no se sabe).
+    """
+    d = np.array(disparity, dtype=np.float32, copy=True)
+    if d.ndim != 2 or d.size == 0:
+        return d
+    h, w = d.shape
+    padded = np.pad(d, 1, mode='constant', constant_values=np.nan)
+    edge = np.zeros(d.shape, dtype=bool)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                if dr == 0 and dc == 0:
+                    continue
+                nb = padded[1 + dr:1 + dr + h, 1 + dc:1 + dc + w]
+                jump = np.abs(d - nb) / np.maximum(np.abs(d), np.abs(nb))
+                edge |= jump > max_jump        # NaN da False: no cuenta
+    d[edge] = np.nan
     return d
 
 

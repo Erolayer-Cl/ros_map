@@ -27,7 +27,8 @@ from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 
 from uav_wall_mapping.cloud import xyz_to_pointcloud2_data
 from uav_wall_mapping.guard import GuardedNodeMixin
-from uav_wall_mapping.stereo import (crop_left, disparity_to_points, drop_padded_matches,
+from uav_wall_mapping.stereo import (crop_left, disparity_to_points, drop_depth_edges,
+                                     drop_padded_matches,
                                      image_to_gray, low_texture, max_pair_skew, pad_left,
                                      sgbm_settings)
 
@@ -160,7 +161,8 @@ class StereoNode(GuardedNodeMixin, Node):
                 P1=8 * block * block, P2=32 * block * block, uniquenessRatio=10,
                 speckleWindowSize=100, speckleRange=2, disp12MaxDiff=1,
                 mode=cv2.STEREO_SGBM_MODE_SGBM_3WAY)
-        disparity = self._disparity(gl, gr)
+        # Sin los puntos "voladores" del borde de cada objeto (ver stereo.py).
+        disparity = drop_depth_edges(self._disparity(gl, gr))
         threshold = float(self.get_parameter('texture_threshold').value)
         if threshold > 0.0:
             disparity[low_texture(gl, 7, threshold)] = np.nan

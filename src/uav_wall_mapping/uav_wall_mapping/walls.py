@@ -40,12 +40,15 @@ El algoritmo, en orden:
    planitud, y un desvío largo (escombros o un mueble contra una pared lisa)
    corta la arista en tramos planos e irregulares.
 5. Aristas planas consecutivas casi alineadas se funden; aristas no planas
-   consecutivas forman una sola pared irregular.
+   consecutivas forman una sola pared irregular, cortada en las esquinas
+   (`corner_angle_deg` entre dos tramos largos, `corner_pieces`): una pared
+   irregular no dobla un rincón y sigue por la de al lado.
 6. Post-proceso global: se unen paredes planas colineales separadas por menos de
    `merge_gap` (huecos de lectura, no puertas), y todo lo que no es plano se
    reagrupa con un radio algo mayor (`join_distance`, 0.7 m; con 1 m se unían muebles separados): los fragmentos de una pared
    de escombros vuelven a ser una sola pared irregular, y lo compacto queda
-   como obstáculo.
+   como obstáculo. Lo reagrupado también se corta en las esquinas, y un trozo
+   recto que pasa la prueba de planitud vuelve a ser una pared plana.
 """
 
 import heapq
@@ -140,6 +143,36 @@ def rdp(vertices, tolerance):
             stack.append((start, mid))
             stack.append((mid, end))
     return list(np.nonzero(keep)[0])
+
+
+def corner_pieces(vertices, min_leg, max_turn_rad):
+    """Corta una polilínea en sus esquinas: [(i0, i1), ...] rangos de vértices.
+
+    Sin esto una pared irregular que llega a un rincón seguía de largo por la
+    pared de al lado y salía una sola polilínea de 20-30 m que daba la vuelta
+    a la sala, con trazos que cruzaban los rincones (caso 18 con la estéreo).
+
+    El giro se mide entre PATAS LARGAS (aristas ≥ `min_leg`), no vértice a
+    vértice: RDP suele biselar una esquina con una arista corta en diagonal, y
+    vértice a vértice cada mitad gira sólo ~45°. Las aristas cortas entre dos
+    patas son la esquina misma y no quedan en ningún trozo (sus celdas pasan
+    al trozo más cercano). Una pared dentada o de escombros (sólo aristas
+    cortas) no tiene patas largas y no se corta.
+    """
+    v = np.asarray(vertices, dtype=float).reshape(-1, 2)
+    if len(v) < 3:
+        return [(0, len(v) - 1)]
+    seg = np.diff(v, axis=0)
+    lengths = np.hypot(seg[:, 0], seg[:, 1])
+    legs = [k for k in range(len(seg)) if lengths[k] >= min_leg]
+    pieces, start = [], 0
+    for a, b in zip(legs[:-1], legs[1:]):
+        cos_turn = float(seg[a] @ seg[b]) / (lengths[a] * lengths[b])
+        if math.acos(max(-1.0, min(1.0, cos_turn))) > max_turn_rad:
+            pieces.append((start, a + 1))   # termina donde termina la pata a
+            start = b                        # empieza donde empieza la pata b
+    pieces.append((start, len(v) - 1))
+    return pieces
 
 
 def convex_hull(points):
@@ -474,7 +507,7 @@ class WallExtractor:
                  merge_gap=0.6, join_distance=0.7, min_irregular_length=0.6,
                  corner_trim=0.4, cover_radius=0.7, max_branches=40,
                  min_voxels_3d=15, min_height_span_3d=0.8, split_tolerance=0.2,
-                 junction_width=0.8):
+                 junction_width=0.8, corner_angle_deg=50.0):
         self.resolution = float(resolution)
         self.spine_res = max(float(spine_resolution), self.resolution)
         self.link_distance = float(link_distance)
@@ -497,6 +530,7 @@ class WallExtractor:
         self.min_height_span_3d = float(min_height_span_3d)
         self.split_tolerance = float(split_tolerance)
         self.junction_width = float(junction_width)
+        self.corner_angle = math.radians(corner_angle_deg)
         self._vox = None      # (N, 5): norte, este, altura, vista_n, vista_e
 
     # ------------------------------------------------------------------
@@ -741,6 +775,31 @@ class WallExtractor:
             wall.tilt_deg = plane.tilt_deg
         return wall
 
+    def _split_corners(self, pts4, vertices):
+        """[(vértices, puntos), ...]: la polilínea cortada en sus esquinas
+        (`corner_pieces`), cada punto con el trozo más cercano. Una pata larga
+        tiene que poder ser una pared plana por sí sola (2 x `min_flat_length`)."""
+        vertices = np.asarray(vertices, dtype=float).reshape(-1, 2)
+        pieces = corner_pieces(vertices, 2.0 * self.min_flat_length, self.corner_angle)
+        if len(pieces) == 1:
+            return [(vertices, pts4)]
+        polys = [vertices[i0:i1 + 1] for i0, i1 in pieces]
+        if not len(pts4):
+            return [(p, pts4) for p in polys]
+        dists = np.column_stack([polyline_distances(pts4[:, :2], p) for p in polys])
+        owner = np.argmin(dists, axis=1)
+        return [(p, pts4[owner == k]) for k, p in enumerate(polys) if np.any(owner == k)]
+
+    def _piece_wall(self, pts4, vertices):
+        """Un trozo de lo no plano: plano si es una sola arista recta que pasa la
+        prueba (el muro al lado de unos escombros, ya separado en la esquina),
+        si no irregular."""
+        if len(vertices) == 2 and len(pts4) >= 4:
+            flat, fit, plane = self._flat_check(pts4)
+            if flat:
+                return self._flat_wall(pts4, fit, plane)
+        return self._irregular_wall(pts4, vertices)
+
     def _irregular_wall(self, pts4, vertices):
         vertices = np.asarray(vertices, dtype=float)
         d = polyline_distances(pts4[:, :2], vertices) if len(pts4) else np.zeros(1)
@@ -796,7 +855,8 @@ class WallExtractor:
             # artefacto (se mezclan celdas de las dos): no se dibuja como pared.
             # Sus celdas siguen en el mapa y en la evasión.
             if not (has_flat and polyline_length(vertices) < self.min_flat_length) and len(pts):
-                walls.append(self._irregular_wall(pts, vertices))
+                walls.extend(self._irregular_wall(sub, piece)
+                             for piece, sub in self._split_corners(pts, vertices))
             elif len(pts):
                 # No se dibuja como pared, pero si ninguna pared plana explica
                 # sus celdas (una pilastra, no la mezcla de una esquina), se
@@ -818,8 +878,11 @@ class WallExtractor:
             if len(extra):
                 others.append(extra)
         regrouped = self._regroup(np.vstack(others)) if others else []
-        return flats + [w for w in regrouped
-                        if not (w.kind == IRREGULAR and w.length < self.min_irregular_length)]
+        # Un trozo recto rescatado al cortar en una esquina se une con las
+        # demás planas (puede ser la continuación de una pared ya plana).
+        flats = self._merge_collinear(flats + [w for w in regrouped if w.kind == FLAT])
+        return flats + [w for w in regrouped if w.kind != FLAT
+                        and not (w.kind == IRREGULAR and w.length < self.min_irregular_length)]
 
     def _explained_by(self, pts, flats):
         """Máscara de los puntos que caen sobre alguna pared plana (a menos de
@@ -905,7 +968,8 @@ class WallExtractor:
                 ids = [k for k, e in enumerate(edges) if e[0] == poly_id]
                 assigned = sub[np.isin(owner, ids)]
                 if len(assigned):
-                    out.append(self._irregular_wall(assigned, poly))
+                    out.extend(self._piece_wall(pts, piece)
+                               for piece, pts in self._split_corners(assigned, poly))
         return out
 
 

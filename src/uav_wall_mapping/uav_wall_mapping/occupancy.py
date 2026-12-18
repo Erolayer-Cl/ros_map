@@ -73,7 +73,7 @@ class OccupancyGrid2D:
                  hit_logodds=0.85, miss_logodds=-0.4, min_logodds=-2.0,
                  max_logodds=3.5, occupied_threshold=0.65, free_threshold=0.35,
                  grow_step=10.0, occupied_miss_scale=0.3, weak_protect_sec=2.0,
-                 pass_over_margin=0.15):
+                 pass_over_margin=0.05):
         self.resolution = float(resolution)
         self.max_cells = int(math.ceil(max_size / self.resolution))
         self.grow_cells = max(1, int(math.ceil(grow_step / self.resolution)))

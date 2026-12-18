@@ -155,7 +155,9 @@ paquetes Python, y `install/` queda viejo (rmap sim usa install/, rmap check src
   rayo que pasó > `pass_over_margin` por encima no vacía la celda; la altura
   del rayo es la del canal MÁS BAJO que llegó a esa superficie (con otra quedaba
   el fantasma de una persona, QA 7d). Sin esto el dron pasaba sobre una caja
-  de 1.2 m a 0.4 m.
+  de 1.2 m a 0.4 m. `pass_over_margin` = 0.05, no 0.15: el `top` visto queda
+  hasta ~0.2 m bajo la tapa real (separación entre canales) y con 0.15 los
+  rayos que rozaban la tapa borraban la caja (choque del caso 18, 0.41 m).
 - VFH entre muebles: con todo tapado, `_creep` avanza despacio por un corredor
   donde el dron entra (`creep_min_travel`); su tope de velocidad no se
   recalcula con `stop_distance` (daba 0 y el dron quedaba quieto).
@@ -264,6 +266,13 @@ paquetes Python, y `install/` queda viejo (rmap sim usa install/, rmap check src
   `dron_lab.yaml` y se corre `python3 extras/dron_lab/drone_model.py`.
   Origen del modelo en el piso. Editar `rmap` desde Windows le saca el bit
   de ejecución (`chmod +x rmap`).
+- Paredes con la estéreo (caso 18): los perfiles estéreo llevan `flat_max_bow` 0.10
+  además de `flat_max_rms` (con 0.06 del lidar las paredes rectas salían irregulares por
+  flecha de ruido). Las irregulares se cortan en las esquinas (`corner_pieces`, giro >
+  `corner_angle_deg` entre tramos ≥ 2 m: 50° por defecto, 40° en la estéreo); sin eso daban
+  la vuelta a la sala. Con 40° en el caso 16 offline el macetero se separa de los escombros
+  y quedan 4 irregulares (máximo 3): no bajar el default. `stereo_node`
+  saca los puntos voladores de los bordes (`drop_depth_edges`): unían columna y mesa.
 - Paredes lisas en escenarios: `lisa: true`; la estéreo simulada
   (`smooth_dropout`) no les saca puntos, el lidar y el telémetro sí.
 - Mapa previo (docs/mapa-y-ruta.md): se siembra como evidencia en la misma

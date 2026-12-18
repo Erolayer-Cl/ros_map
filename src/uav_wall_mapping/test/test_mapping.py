@@ -150,6 +150,24 @@ class GridTest(unittest.TestCase):
                 self.assertGreaterEqual(value, 65, 'el rayo pasó por arriba: la caja sigue')
             else:
                 self.assertLess(value, 65, 'margen 0 = comportamiento anterior (se borra)')
+        # Caso 18: el lidar vio la cara de la caja de lejos con su canal más
+        # bajo a 1.05 m (la caja mide 1.2; entre dos canales hay ~0.2 m). Al
+        # acercarse, los rayos la cruzan a ~1.15 m, rozando la tapa real: con
+        # el margen viejo (0.15) eso la borraba y el dron rozó la esquina a
+        # 0.41 m. Con 0.05 queda.
+        far_wall = np.array([[6.0, 0.0]])
+        for margin, kept in ((0.05, True), (0.15, False)):
+            grid = OccupancyGrid2D(resolution=0.15, initial_size=30.0, pass_over_margin=margin)
+            grid.update((0.0, 0.0), box, box, stamp=0.0, hit_heights=[1.05],
+                        sensor_height=1.3, end_heights=[1.05])
+            for k in range(1, 40):
+                grid.update((0.0, 0.0), far_wall, far_wall, stamp=0.1 * k, hit_heights=[1.0],
+                            sensor_height=1.3, end_heights=[1.0])
+            value = grid.snapshot().value_at(3.0, 0.0)
+            if kept:
+                self.assertGreaterEqual(value, 65, f'margen {margin}: la caja se borró')
+            else:
+                self.assertLess(value, 65, f'margen {margin}: el agujero viejo ya no se reproduce')
         # Un rayo que cruza la caja A SU ALTURA (la caja se fue) sí la vacía.
         grid = OccupancyGrid2D(resolution=0.15, initial_size=30.0)
         grid.update((0.0, 0.0), box, box, stamp=0.0, hit_heights=[1.2],

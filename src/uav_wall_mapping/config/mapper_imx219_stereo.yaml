@@ -18,6 +18,13 @@
 # nunca "libre" (si no, el mapper borraría la pared que no puede ver). El
 # costo: en salas grandes el centro se marca más lento (QA 9c). Si las
 # paredes del lugar son lisas, conviene un telémetro frontal (ver CLAUDE.md).
+#
+# Puntos "voladores": en el borde de un objeto delante de su fondo SGBM da
+# profundidades intermedias, puntos en el aire detrás del objeto. En Gazebo
+# unían una columna con una mesa y salía una pared que no existe (caso 18).
+# `stereo_node` (el de Gazebo) los saca con `stereo.drop_depth_edges`;
+# stereo_image_proc NO: con él, subir speckle_size/speckle_range o usar
+# `stereo_node` también en la Jetson.
 /**:
   ros__parameters:
     cloud:
@@ -44,6 +51,8 @@
 
     walls:
       flat_max_rms: 0.10              # ruido de la estéreo a 3-4 m; 0.08 con lidar
+      flat_max_bow: 0.10              # flecha por ruido 6-8 cm en paredes rectas; 0.06 con lidar (caso 18)
+      corner_angle_deg: 40.0          # corta las irregulares en los rincones; 50 con lidar (caso 18)
 
     self_filter:
       box: [-0.5, 0.5, -0.5, 0.5, -0.35, 0.4]   # cuerpo FRD: medir el dron real

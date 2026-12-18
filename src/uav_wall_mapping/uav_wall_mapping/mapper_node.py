@@ -93,7 +93,7 @@ WALL_PARAMS = {
     'min_flat_length': 1.0, 'min_wall_length': 1.0, 'max_obstacle_extent': 3.0,
     'merge_angle_deg': 12.0, 'merge_gap': 0.6, 'join_distance': 0.7,
     'min_irregular_length': 0.6, 'corner_trim': 0.4,
-    'split_tolerance': 0.2, 'junction_width': 0.8,
+    'split_tolerance': 0.2, 'junction_width': 0.8, 'corner_angle_deg': 50.0,
 }
 
 
@@ -264,7 +264,7 @@ class MapperNode(GuardedNodeMixin, Node):
         d('map.sensor_fov_deg', 360.0)
         d('map.min_range', 0.5)
         d('map.weak_protect_sec', 2.0)   # s: rayos sin eco no vacían celdas vistas hace menos
-        d('map.pass_over_margin', 0.15)   # m: rayos que pasan por encima de un objeto bajo no lo borran
+        d('map.pass_over_margin', 0.05)   # m: rayos que pasan por encima de un objeto bajo no lo borran
         d('map.traversed_radius', 0.8)   # m alrededor del camino recorrido que se dan por conocidos
         # Caja del propio dron, cuerpo FRD [xmin, xmax, ymin, ymax, zmin, zmax]
         # (z+ abajo). Medir: hélices, patas, mástil. [] = sin filtro.

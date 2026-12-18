@@ -547,3 +547,66 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   giro de 360° del despegue: sale directo al primer punto. El usuario lo veía
   "re-escanear" en cada vuelo. El primer vuelo con un mapa recién cargado
   sigue girando.
+
+**Arreglo (2026-12-18): paredes mal clasificadas con la estéreo (caso 18, `actual_tfluna`).**
+- **Qué pasó:** en el panel el mapa tenía buena cobertura, pero las paredes
+  salían casi todas naranjas (irregulares), con trazos que cruzaban los
+  rincones y una "pared" entre la mesa baja y la columna fina. Las 4
+  corridas guardadas del 17-12 daban 4-8 planas y 9-14 irregulares
+  (el caso pide ≥ 6 y ≤ 3).
+- **Causas** (reproducidas sin ROS re-extrayendo de `_grid.npz` + `_cloud.ply`):
+  1. `flat_max_bow` 0.06 era el del lidar. Paredes rectas con poca
+     dispersión fallaban por flecha de ruido (muro sur 4.3 m: rms 0.025,
+     flecha 0.078).
+  2. Las aristas irregulares consecutivas formaban una sola pared, sin cortar
+     en las esquinas: polilíneas de 20-30 m que daban la vuelta a 3 lados.
+  3. SGBM deja puntos "voladores" en el borde de un objeto delante de su
+     fondo: 3-9 celdas fantasma detrás de la columna fina la unían con la mesa.
+- **Arreglo:**
+  - Perfiles estéreo: `flat_max_bow` 0.10 y `corner_angle_deg` 40.
+  - `walls.corner_pieces`: corta una irregular donde gira más de
+    `corner_angle_deg` entre dos tramos ≥ 2 m. Lo reagrupado que queda recto
+    y pasa la prueba vuelve a ser plano. Default 50° (con 40° el caso 16
+    offline separa el macetero de los escombros y pasa el máximo de
+    irregulares).
+  - `stereo.drop_depth_edges`: `stereo_node` descarta los píxeles con un
+    salto de disparidad > 15 % contra un vecino. `stereo_image_proc` (dron
+    real) no lo hace: anotado en `mapper_imx219_stereo.yaml`.
+- **Medido** (re-extracción de los 4 mapas guardados): 7-11 planas, y
+  perímetro y tabiques planos casi completos. Sigue una irregular de 10 m en
+  una corrida (pared norte, flecha real 0.16 m a 4 m de la cámara). La
+  "pared" mesa-columna sólo se va con una corrida nueva en Gazebo (falta probarlo).
+- **Pruebas:** `rmap test all`: todo OK salvo `18_casa_obstaculos_movidos`
+  offline, que choca (0.41 m). El choque YA estaba en el commit f8879e6:
+  mismo recorrido con y sin este cambio. Arreglado en la entrada siguiente.
+- **Dónde:** `walls.py` (`corner_pieces`, `_split_corners`, `_piece_wall`,
+  `_postprocess`), `stereo.py`/`stereo_node.py`, `mapper_core.problems`
+  (`CORNER_ANGLE_RANGE`), `mapper_node.WALL_PARAMS`, `mapper_gazebo_stereo.yaml`,
+  `mapper_imx219_stereo.yaml`. Pruebas en `test_walls.py` (3),
+  `test_stereo.py` (2) y `test_hardening.py`.
+
+**Arreglo (2026-12-18): choque del caso 18 offline (`pass_over_margin` 0.15 -> 0.05).**
+- **Qué pasó:** `18_casa_obstaculos_movidos` chocaba (despeje 0.41 m) desde
+  que se agregó el caso, con cualquier semilla. El dron, a 1.6 m, rozaba la
+  esquina de la caja movida (1.2 m de alto): a 0.07 m en planta y 0.4 m por
+  encima de la tapa. En NAVIGATE el setpoint caía sobre esa esquina.
+- **Causa:** la caja estaba casi toda "libre" en la grilla. El lidar
+  (−7°..+52°) ve sus caras sólo desde lejos, y lo más alto que registra
+  (`top`) queda hasta ~0.2 m bajo la tapa real, porque hay ~0.2 m entre dos
+  canales a 3 m. Al acercarse, los rayos la cruzan rozando la tapa real. Con
+  `pass_over_margin` 0.15 sólo se protegían las celdas que el rayo pasaba
+  0.15 m por encima de ese `top` bajo. Las demás se vaciaban: se borraron
+  trozos de la cara sur, y la cara este no se vio nunca.
+- **Arreglo:** `pass_over_margin` 0.05 (`occupancy.py`, `MapperConfig`,
+  `map.pass_over_margin` en `mapper_node`). Un rayo a la altura de lo visto
+  sigue vaciando la celda, así que un objeto que se fue no queda de fantasma.
+- **Medido:**
+  - Caso 18, 5 semillas: con 0.15, 5 choques (0.41-0.43 m); con 0.05,
+    0 choques (0.57-0.68 m).
+  - Caso 16: sigue DONE (despeje 0.83 -> 0.66 m).
+  - `rmap test all`: 42/42 OK. Robustez OK.
+  - QA: 65/72, los mismos veredictos y despejes que antes (7a-7d incluidos).
+- **Dónde:** `occupancy.py`, `mapper_core.py`, `mapper_node.py`. Prueba
+  nueva en `test_mapping.py` (cara vista a 1.05 m, rayos a 1.15 m: con 0.05
+  queda, con 0.15 se borra). Docs: CLAUDE.md y
+  docs/evasion-entornos-reales.md.

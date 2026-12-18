@@ -40,6 +40,11 @@ def _finite(values, n):
     return arr.size >= n and bool(np.all(np.isfinite(arr[:n])))
 
 
+# Grados de giro entre dos tramos largos para cortar una pared irregular en
+# una esquina (walls.corner_pieces): rango válido de `walls.corner_angle_deg`.
+CORNER_ANGLE_RANGE = (30.0, 120.0)
+
+
 @dataclass
 class MapperConfig:
     # --- grilla 2D ---
@@ -114,7 +119,7 @@ class MapperConfig:
     walls: dict = field(default_factory=dict)   # kwargs para WallExtractor
     trajectory_step: float = 0.3      # m entre puntos guardados de la trayectoria
     weak_protect_sec: float = 2.0     # s: un rayo sin eco no vacía celdas con impactos recientes
-    pass_over_margin: float = 0.15    # m: un rayo que pasó más arriba que esto sobre lo visto en
+    pass_over_margin: float = 0.05    # m: un rayo que pasó más arriba que esto sobre lo visto en
     #                                   una celda no la vacía (objetos bajos; 0 = desactivado)
     traversed_radius: float = 0.8     # m alrededor del camino recorrido que se dan por
     #                                   conocidos si nadie los vio (0 = no)
@@ -169,6 +174,11 @@ class MapperConfig:
                        'la grilla) y 0 (sin evidencia)')
         if self.no_hit_free_range < 0 or self.traversed_radius < 0:
             out.append('no_hit_free_range y traversed_radius no pueden ser negativos')
+        corner = (self.walls or {}).get('corner_angle_deg', CORNER_ANGLE_RANGE[0])
+        if not (isinstance(corner, (int, float))
+                and CORNER_ANGLE_RANGE[0] <= corner <= CORNER_ANGLE_RANGE[1]):
+            out.append(f'walls.corner_angle_deg = {corner}: entre {CORNER_ANGLE_RANGE[0]:g} y '
+                       f'{CORNER_ANGLE_RANGE[1]:g} (menos corta escombros, más no corta esquinas)')
         if self.self_filter_box is not None:
             b = tuple(self.self_filter_box)
             if len(b) != 6 or not (b[0] < b[1] and b[2] < b[3] and b[4] < b[5]):

@@ -170,11 +170,14 @@ La **huida de emergencia sólo la dispara el sensor en vivo**
 - **Olvido de lo efímero** (`map.forget_after`, desactivado por defecto; 10 s
   recomendado con gente o vehículos): celdas y vóxeles vistos en pocas nubes
   que no se volvieron a ver.
-- **Objetos bajos** (`map.pass_over_margin` = 0.15 m, `occupancy.py`): la
+- **Objetos bajos** (`map.pass_over_margin` = 0.05 m, `occupancy.py`): la
   grilla 2D guarda la altura del impacto más alto de cada celda y la altura de
   cada rayo libre (recto del sensor al impacto, con el canal MÁS BAJO que llegó
-  a esa superficie). Un rayo que cruzó una celda más de 0.15 m por encima de lo
-  visto ahí no la vacía. Antes, con el dron a 1.6 m, una caja de 1.2 m se
+  a esa superficie). Un rayo que cruzó una celda más de 0.05 m por encima de lo
+  visto ahí no la vacía. Era 0.15 m: lo más alto que ve el lidar en una cara
+  queda hasta ~0.2 m bajo la tapa real (entre dos canales), y los rayos que
+  rozaban la tapa borraban la caja; en `18_casa_obstaculos_movidos` el dron
+  rozó su esquina a 0.41 m. Antes, con el dron a 1.6 m, una caja de 1.2 m se
   borraba al acercarse (el lidar de −7° deja de verla a < 4 m) y el dron pasó
   por encima a 0.4 m (`16_casa_obstaculos`). Con la altura del canal más alto
   quedaba el fantasma de una persona que se fue (QA 7d); con el más bajo, no.

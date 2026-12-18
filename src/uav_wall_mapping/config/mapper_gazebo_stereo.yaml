@@ -39,6 +39,8 @@
 
     walls:
       flat_max_rms: 0.10
+      flat_max_bow: 0.10      # con 0.06 (lidar) paredes rectas salían irregulares por el ruido (caso 18)
+      corner_angle_deg: 40.0  # con 50 (lidar) la pared norte seguía en el macetero (caso 18)
 
     self_filter:
       box: [-0.5, 0.5, -0.5, 0.5, -0.35, 0.4]
