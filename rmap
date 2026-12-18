@@ -70,7 +70,13 @@ declare -A ALIAS=(
 declare -A TEST_ALIAS=([rapido]=quick [robustez]=robust [todo]=all)
 SALA="${SALA:-$DIR/config/sala.yaml}"
 SALA=$(cd "$(dirname "$SALA")" && pwd)/$(basename "$SALA")
-ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
+# El ROS instalado: Humble en la Jetson, Jazzy en Ubuntu 24.04 (ROS_DISTRO manda si está).
+if [ -z "${ROS_SETUP:-}" ]; then
+  for distro in ${ROS_DISTRO:-} humble jazzy; do
+    [ -f "/opt/ros/$distro/setup.bash" ] && { ROS_SETUP=/opt/ros/$distro/setup.bash; break; }
+  done
+  ROS_SETUP="${ROS_SETUP:-/opt/ros/humble/setup.bash}"
+fi
 INSTALL_DIR="${INSTALL_DIR:-$DIR/install}"
 export ROS_SETUP INSTALL_DIR
 export PYTHONPATH="$DIR/src/uav_mission:$DIR/src/uav_dashboard:$DIR/src/uav_wall_mapping${PYTHONPATH:+:$PYTHONPATH}"

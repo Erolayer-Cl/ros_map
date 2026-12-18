@@ -71,7 +71,9 @@ def _request(url, data=None, timeout=TIMEOUT):
 def _fmt(value, unit='', digits=1):
     if value is None:
         return '—'
-    return f'{value:.{digits}f}{unit}' if isinstance(value, float) else f'{value}{unit}'
+    if isinstance(value, float):
+        return f'{value + 0.0:.{digits}f}{unit}'.replace('-0.0', '0.0')   # sin "-0.0 m" en tierra
+    return f'{value}{unit}'
 
 
 def summary_lines(state):
@@ -90,8 +92,8 @@ def summary_lines(state):
         f"   velocidad {_fmt(st.get('ground_speed'), ' m/s')}"
         f"   a casa {_fmt(st.get('distance_to_home'), ' m')}",
     ]
-    if position.get('text'):
-        lines.append(f"Posición: {position['text']}")
+    if position.get('text'):   # ya viene como "posición: visión" (el mismo texto que la página)
+        lines.append(position['text'][0].upper() + position['text'][1:])
     if not state.get('commands_enabled', True):
         lines.append('(panel en sólo lectura: no acepta órdenes)')
     return lines

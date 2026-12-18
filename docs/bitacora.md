@@ -653,3 +653,16 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   `panel_cli.py`, `web/index.html`, `config/dashboard.yaml`,
   `launch/dashboard.launch.py`, `uav_mission/sala.py`, `config/sala.yaml`,
   `rmap` (`panel`), `test_dashboard.py`, `test_sala.py`, `docs/panel.md`.
+
+**Arreglo (2026-12-18): `rmap sim` con Jazzy y detalles del panel.**
+- **Qué:** `rmap`, `launch_sim_gazebo.sh` y `launch_fake_sim.sh` buscan el ROS
+  instalado (`ROS_DISTRO`, después humble, después jazzy). El botón del mapa
+  "Seguir" pasa a "Seguir dron". `rmap panel` ya no muestra "-0.0 m" ni
+  "Posición: posición: ...".
+- **Por qué:** en Ubuntu 24.04 sólo está Jazzy. `rmap sim` fallaba con
+  "ros2: command not found" si no venía de una terminal que lo cargara en
+  `.bashrc`. Además había dos botones "Seguir" (vista y reanudar misión).
+- **Probado:** `rmap sim` (caso 18, `actual_tfluna`), "Mapear sala" con
+  `rmap panel map`: DONE, 86 %, 9 planas / 9 irregulares, vuelve y aterriza.
+- **Dónde:** `rmap`, `scripts/launch_sim_gazebo.sh`, `scripts/launch_fake_sim.sh`,
+  `uav_dashboard/panel_cli.py`, `web/index.html`.
