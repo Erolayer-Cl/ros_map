@@ -59,6 +59,28 @@ class SimResult:
     log: list = field(default_factory=list)
 
 
+@dataclass
+class SimFrame:
+    """Lo que ve un observador externo en un paso (para `on_frame` de `run`)."""
+
+    t: float
+    core: object
+    mapper: object
+    vehicle: object
+    world: object
+    min_clearance: float
+
+
+def _call_frame_hook(hook, frame, log):
+    """Llama al observador; si falla, lo apaga (devuelve None) en vez de cortar la corrida."""
+    try:
+        hook(frame)
+        return hook
+    except Exception as exc:  # noqa: BLE001 - el observador es código ajeno a la simulación
+        log('warn', f'on_frame falló y se apaga: {exc!r}')
+        return None
+
+
 def mission_params(scenario, mission, overrides=None):
     """Parámetros de la misión: defaults + lo que diga el escenario + overrides."""
     params = dict(DEFAULTS)
@@ -78,7 +100,7 @@ def _self_hits_sensor(lidar, points_frd):
 def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, overrides=None,
         out_dir=None, collision_radius=None, seed=0, verbose=False, panel=None, realtime=0.0,
         auto_start=True, rangefinders=None, prior=None, prior_offset=(0.0, 0.0, 0.0),
-        route=None, maps_dir=None, mapper_overrides=None):
+        route=None, maps_dir=None, mapper_overrides=None, on_frame=None):
     """Simula la misión. `collision_radius`: distancia (centro del dron a la
     superficie) que cuenta como choque; por defecto `avoid.robot_radius`.
 
@@ -100,7 +122,12 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
     Misión `ruta`: `prior` es el mapa guardado (`prior_map.PriorMap`) que se
     carga con el dron en tierra, `prior_offset` (n, e, rumbo en rad) simula
     haber despegado corrido de la marca, y `route` son los puntos [(n, e)] en
-    el marco del mapa. `maps_dir`: carpeta de mapas para "Cargar mapa" del panel."""
+    el marco del mapa. `maps_dir`: carpeta de mapas para "Cargar mapa" del panel.
+
+    `on_frame`: función que recibe un `SimFrame` en cada paso (la usa
+    `demo_video` para grabar el mapeo; ella decide cada cuánto dibujar). Si
+    falla, se avisa en el log y se deja de llamar: un video roto no puede
+    cambiar el resultado de la simulación."""
     if isinstance(scenario, str):
         scenario = load_scenario(scenario)
     params = mission_params(scenario, mission, overrides)
@@ -285,6 +312,8 @@ def run(scenario, mission='mapeo', max_time=400.0, dt=0.05, lidar=None, override
                 collided = True
         if panel is not None:
             _feed_panel(panel, core, mapper, vehicle, t, dt)
+        if on_frame is not None:
+            on_frame = _call_frame_hook(on_frame, SimFrame(t, core, mapper, vehicle, world, min_clear), log)
         if started and core.state in END_STATES and (panel is None or auto_start):
             break
         if realtime > 0:

@@ -30,6 +30,10 @@ clasificación de paredes.
 *Azul = pared plana, naranja = irregular, magenta = obstáculo, verde = trayectoria,
 cruz roja = despegue. Mapas generados por la simulación de lazo cerrado.*
 
+**Presentación del MVP** (propósito, resultados con videos, limitaciones):
+[docs/informe-mvp.md](docs/informe-mvp.md). Video de un mapeo en ~15 s:
+`rmap demo 6 --gif`.
+
 ---
 
 ## Uso rápido: mapear una sala

@@ -78,7 +78,12 @@ rmap test robust   # fuzzer + los 3 nodos sobre un ROS falso con basura en vuelo
 rmap test            # + 6 escenarios de lazo cerrado
 rmap test all       # los 18 escenarios (~4 min)
 PYTHONPATH=src/uav_wall_mapping:src/uav_mission:src/uav_sim python3 -m uav_sim.closed_loop --escenario 06_habitacion -v
+rmap demo 16 --gif   # video MP4/GIF del mapeo (matplotlib + ffmpeg, sólo PC)
 ```
+
+Para presentar el proyecto: `docs/informe-mvp.md` (videos en `docs/img/demo/`,
+se regeneran con los `rmap demo` de su §6). `closed_loop.run(on_frame=...)`
+es el gancho del video: no puede cambiar el resultado de la corrida.
 
 Estructura: `rmap` (Room MAPper, ex `sala.sh`) en la raíz es el único comando
 para el usuario (`rmap help`; `./rmap install` lo enlaza en ~/.local/bin, por

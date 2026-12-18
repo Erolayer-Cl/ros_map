@@ -19,6 +19,11 @@
 #   rmap view [mapa] [png|svg] abre la imagen de un mapa (sin nombre: el último)
 #   rmap open                  abre la carpeta de los mapas
 #
+# MOSTRAR EL PROYECTO
+#   rmap demo [esc.] [opciones]  video MP4 del mapeo (simulación offline, ~1 min) en
+#                              ~/ros_map_mapas/demos/. Opciones: --gif, --sensor estereo|estereo_tfluna
+#                              (sin escenario: el elegido en sala.yaml)
+#
 # DRON REAL (en la Jetson)
 #   rmap drone                 agente uXRCE-DDS por serie + mapper + misión + panel
 #   rmap hitl <etapa>          prueba física por etapas: banco, a_mano, manual, hover,
@@ -46,7 +51,7 @@ set -eo pipefail
 DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 MAPAS_DIR="${MAPAS_DIR:-$HOME/ros_map_mapas}"
 # Subcomandos (los usa el autocompletado de `rmap install`).
-COMANDOS="sim map route fake scenarios scenario stop maps view open drone hitl replay check build test cert install help"
+COMANDOS="sim map route fake scenarios scenario stop maps view open demo drone hitl replay check build test cert install help"
 # Nombres viejos en español (y sitl/gazebo): siguen andando pero no salen en la
 # ayuda ni en el autocompletado. Los mensajes del panel y de hitl.py ya usan los nuevos.
 declare -A ALIAS=(
@@ -479,6 +484,19 @@ PY
   open)
     mkdir -p "$MAPAS_DIR"
     abrir "$MAPAS_DIR"
+    ;;
+
+  demo)
+    # rmap demo [escenario o número] [--gif] [--sensor ...]: sin ROS, sólo python3 + matplotlib + ffmpeg.
+    shift
+    if [ -n "${1:-}" ] && [ "${1#-}" = "$1" ]; then
+      nombre=$(escenario_de "$1") || exit 1
+      shift
+    else
+      nombre=$(valor simulacion.escenario)
+    fi
+    MAPAS_DIR="$MAPAS_DIR" PYTHONPATH="$DIR/src/uav_sim:$PYTHONPATH" \
+      exec python3 -m uav_sim.demo_video --escenario "$nombre" "$@"
     ;;
 
   build)

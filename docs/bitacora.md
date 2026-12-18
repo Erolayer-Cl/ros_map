@@ -610,3 +610,28 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
   nueva en `test_mapping.py` (cara vista a 1.05 m, rayos a 1.15 m: con 0.05
   queda, con 0.15 se borra). Docs: CLAUDE.md y
   docs/evasion-entornos-reales.md.
+
+**Nuevo (2026-12-18): `rmap demo` (video del mapeo) e informe del MVP.**
+- **Qué:** `rmap demo [escenario] [--gif] [--sensor estereo|estereo_tfluna]`
+  graba la simulación offline en MP4 (y GIF): mapa que se arma, paredes por
+  tipo, geometría real tenue (las paredes lisas en rosa), dron con su campo de
+  visión, camino del A* y una franja con estado, cobertura, paredes y
+  despeje. Cierra con 3 s de resumen. Informe para presentar el proyecto:
+  `docs/informe-mvp.md`, con los videos en `docs/img/demo/`.
+- **Por qué:** el MVP está completo en simulación pero sin vuelo real. Hacía
+  falta mostrarlo (laboratorio, profesor) con algo reproducible: la
+  simulación es determinista, el mismo comando da el mismo video.
+- **Cómo:** `closed_loop.run(on_frame=...)` llama a un observador en cada paso
+  con un `SimFrame`. Si falla, se apaga y queda en el log: la corrida da
+  idéntico resultado con y sin video (probado, también con la estéreo).
+  `demo_video.FrameRenderer` arma la figura de matplotlib una vez y sólo
+  cambia los datos. `FfmpegSink` manda los cuadros por un pipe a ffmpeg.
+  Sólo para la PC: la Jetson no lo importa.
+- **Hallazgo:** con `closed_loop` (sin los puntos perdidos al azar de QA) la
+  estéreo sola en `17_sala_pared_lisa` CHOCA contra la pared lisa (despeje
+  0.00 m, 80 %). Con TF-Luna, 0.96 m y 95 %. QA 9g, con 30 % de puntos
+  perdidos, da 0.54 m. El video lo muestra; es el motivo de
+  `sala.autonomous_flight_problems`.
+- **Dónde:** `uav_sim/demo_video.py`, `closed_loop.py` (`SimFrame`,
+  `_call_frame_hook`), `rmap` (`demo`), `test/test_demo_video.py`,
+  `docs/informe-mvp.md`, `docs/README.md`.

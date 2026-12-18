@@ -38,7 +38,7 @@ panel:
   token: ''                # vacío = se genera uno y sale en el log del panel
 
 simulacion:
-  escenario: 15_casa_cerrada   # src/uav_sim/scenarios (16_casa_obstaculos: amueblada)
+  escenario: 18_casa_obstaculos_movidos   # src/uav_sim/scenarios (16_casa_obstaculos: amueblada)
   # ideal: el dron propuesto para el real (cámara de profundidad al frente,
   #        TF-Luna, flujo óptico + telémetro abajo, sin GPS; docs/plan-sitl-hitl.md)
   # actual: el dron de hoy (estéreo pasiva IMX219-83, la nube por SGBM; sin
@@ -47,7 +47,7 @@ simulacion:
   dron: actual_tfluna          # el dron de hoy + TF-Luna (lo que vas a volar)
   posicion: auto               # auto (flujo con ideal, visión con los demás) | vision | flujo | gps
   ventana: true                # false = Gazebo sin ventana
-  arranque_automatico: true    # despega y mapea solo; false = esperar "Mapear sala"
+  arranque_automatico: false    # despega y mapea solo; false = esperar "Mapear sala"
 
 dron:
   sensor: estereo              # estereo (IMX219-83) | realsense | mid360

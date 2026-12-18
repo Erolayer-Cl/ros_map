@@ -2,6 +2,11 @@
 
 Los comandos están en `rmap help`. Esto es qué leer según lo que quieras hacer.
 
+**Para presentar el proyecto** (propósito, cómo funciona, resultados con
+videos, limitaciones y próximos pasos): [informe-mvp.md](informe-mvp.md).
+Los videos se generan con `rmap demo <escenario> --gif` (simulación offline,
+sin ROS; necesita matplotlib y ffmpeg).
+
 ## Usar el sistema
 
 | Quiero… | Leer |
