@@ -125,7 +125,9 @@ paquetes Python, y `install/` queda viejo (rmap sim usa install/, rmap check src
 
 - `uav_dashboard`: panel HTTP (stdlib, sin dependencias). `dashboard_core` es
   puro Python (estado + servidor); `dashboard_node` y `closed_loop --panel` lo
-  alimentan. Órdenes por POST con cabecera `X-Panel: 1` (token opcional).
+  alimentan. Órdenes por POST con cabecera `X-Panel: 1`, sin token (se quitó:
+  entorpecía las pruebas). `rmap panel <orden>` = los botones desde la
+  terminal (`panel_cli.py`); uso en docs/panel.md.
 - Gazebo: los mundos `.sdf` se generan de los escenarios (`gazebo_world.py`,
   NED→ENU); `test_gazebo_world.py` exige que los de `gazebo/worlds/` estén al día.
 
@@ -298,7 +300,8 @@ Pedido: buscar código de ejemplo de evasión que se use en vuelos reales, ver
 qué consideran, y mejorar este stack.
 
 Estado:
-- Rama `claude/ros2-px4-wall-detection-mapping-taoqhe`, publicada en
+- Rama única: `main` (2026-12-18 se unieron ahí `claude/ros2-px4-wall-detection-mapping-taoqhe`
+  y `ccr-88dfc3da-9dyrez`, que se borraron). Antes: rama `claude/...-taoqhe`, publicada en
   `Erolayer-Cl/ros_map` (la GitHub App ya está instalada; el push funciona).
 - Ola 1 (hecha): investigación, análisis de brechas y QA adversarial. Los
   reportes están en `docs/investigacion/` (01 planificadores, 02 autopilotos y

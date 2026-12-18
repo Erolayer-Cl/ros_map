@@ -12,6 +12,7 @@ sin ROS; necesita matplotlib y ffmpeg).
 | Quiero… | Leer |
 |---|---|
 | Simular un mapeo en Gazebo | [gazebo.md](gazebo.md) |
+| Usar el panel (puerto, web, órdenes desde la terminal) | [panel.md](panel.md) |
 | Volar una ruta sobre un mapa ya guardado | [mapa-y-ruta.md](mapa-y-ruta.md) |
 | Preparar la Jetson y la Pixhawk 6C | [jetson-px4-1.17.md](jetson-px4-1.17.md) |
 | Probar el dron real por etapas (banco → sala) | [pruebas-fisicas.md](pruebas-fisicas.md) |

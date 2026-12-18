@@ -183,18 +183,9 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(s['route_plan'], [[0.0, 0.0], [2.0, 1.0]])
         self.assertIn('mapa cargado: sala', s['events'][-1]['text'])
 
-    def test_token_y_solo_lectura(self):
-        server = DashboardServer(self.state, lambda n: (True, ''), host='127.0.0.1', port=0,
-                                 token='s3creto').start()
-        try:
-            base = server.url.rstrip('/')
-            code, _, _ = _request(base + '/api/cmd/map', 'POST', {'X-Panel': '1'})
-            self.assertEqual(code, 401)
-            code, _, _ = _request(base + '/api/cmd/map', 'POST', {'X-Panel': '1', 'X-Token': 's3creto'})
-            self.assertEqual(code, 200)
-            self.assertTrue(json.loads(_request(base + '/api/state')[2])['token_required'])
-        finally:
-            server.stop()
+    def test_sin_cabecera_y_solo_lectura(self):
+        code, _, _ = _request(self.base + '/api/cmd/map', 'POST')        # sin X-Panel
+        self.assertEqual(code, 403)
         server = DashboardServer(self.state, lambda n: (True, ''), host='127.0.0.1', port=0,
                                  allow_commands=False).start()
         try:
@@ -203,18 +194,44 @@ class DashboardTest(unittest.TestCase):
         finally:
             server.stop()
 
-    def test_desde_la_red_sin_token_se_inventa_uno(self):
-        server = DashboardServer(self.state, lambda n: (True, ''), host='0.0.0.0', port=0)
+    def test_desde_la_red_las_ordenes_no_piden_token(self):
+        """El token se quitó (entorpecía las pruebas): basta la cabecera X-Panel."""
+        server = DashboardServer(self.state, lambda n: (True, 'ok'), host='0.0.0.0', port=0).start()
         try:
-            self.assertTrue(server.token_generated)
-            self.assertGreaterEqual(len(server.token), 6)
+            code, _, body = _request(server.url + 'api/cmd/map', 'POST', {'X-Panel': '1'})
+            self.assertEqual(code, 200)
+            self.assertTrue(json.loads(body)['ok'])
+            self.assertNotIn('token_required', json.loads(_request(server.url + 'api/state')[2]))
         finally:
-            server.server_close()
-        server = DashboardServer(self.state, None, host='0.0.0.0', port=0)   # sólo mirar
-        try:
-            self.assertFalse(server.token_generated)
-        finally:
-            server.server_close()
+            server.stop()
+
+    def test_ordenes_desde_la_terminal(self):
+        """`rmap panel`: estado, una orden OK, una que falla y una que no existe."""
+        import contextlib
+        import io
+        from uav_dashboard import panel_cli
+        port = ['--host', '127.0.0.1', '--port', str(self.server.server_address[1]), '--http']
+
+        def run(*words):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = panel_cli.main(port + list(words))
+            return code, out.getvalue()
+        code, text = run()
+        self.assertEqual(code, 0)
+        self.assertIn('Misión:', text)
+        self.assertEqual(run('map'), (0, '✅ Mapear sala: hecho map\n'))
+        self.assertEqual(self.calls, ['map'])
+        self.assertEqual(run('abort')[0], 1)            # el servicio "se cayó"
+        self.assertEqual(run('volar')[0], 1)            # no existe
+        self.assertEqual(run('map_load')[0], 1)         # falta el nombre
+        self.assertEqual(run(panel_cli.LIST_ORDERS)[0], 0)
+        import socket
+        with socket.socket() as s:      # un puerto libre: nadie escucha ahí
+            s.bind(('127.0.0.1', 0))
+            free = s.getsockname()[1]
+        port[3] = str(free)
+        self.assertEqual(run()[0], 2)
 
     @unittest.skipUnless(shutil.which('openssl'), 'sin openssl')
     def test_https_autofirmado(self):

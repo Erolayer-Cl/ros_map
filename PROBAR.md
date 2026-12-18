@@ -21,7 +21,8 @@ rmap sim
 ```
 
 Abrí el panel en el navegador: **https://localhost:8443/** (la 1.a vez:
-"Avanzado" → "Continuar"; el token sale en la consola).
+"Avanzado" → "Continuar"). Sin clave. Desde la terminal: `rmap panel`
+(estado), `rmap panel abort` (aterrizar); más en docs/panel.md.
 
 Tiene que pasar, en ~10 min:
 despega → gira 360° → recorre la casa → vuelve a la cruz roja → aterriza (`DONE`).

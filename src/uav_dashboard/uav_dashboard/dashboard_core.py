@@ -18,17 +18,16 @@ Python puro (stdlib + numpy), sin rclpy: lo usan `dashboard_node` (con ROS) y
 
 Seguridad: el panel puede mandar a despegar o aterrizar al dron. Las órdenes
 sólo se aceptan por POST con la cabecera `X-Panel: 1` (un formulario de otra
-página no puede ponerla sin un preflight CORS, que este servidor no contesta)
-y, si se configuró `token`, con `X-Token: <token>`. `allow_commands=False`
-deja el panel en sólo lectura. Por defecto escucha en todas las interfaces
-para verlo desde la estación en tierra: en una red que no es de confianza,
-usar `token` o `host: 127.0.0.1` + túnel SSH.
+página no puede ponerla sin un preflight CORS, que este servidor no contesta).
+No hay token (se quitó en 2026-12: entorpecía las pruebas): cualquiera en la
+misma red puede mandar órdenes. `allow_commands=False` deja el panel en sólo
+lectura; en una red que no es de confianza, `host: 127.0.0.1` + túnel SSH
+(docs/panel.md).
 """
 
 import json
 import math
 import os
-import secrets
 import ssl
 import sys
 import threading
@@ -401,14 +400,11 @@ class DashboardState:
         return version, data
 
 
-LOOPBACK = ('127.0.0.1', 'localhost', '::1')
-
-
 class _Handler(BaseHTTPRequestHandler):
     server_version = 'ros_map_panel/1.0'
     protocol_version = 'HTTP/1.1'
 
-    # El servidor (DashboardServer) cuelga acá: state, command_handler, token...
+    # El servidor (DashboardServer) cuelga acá: state, command_handler, allow_commands...
     def log_message(self, fmt, *args):  # noqa: D401 - silencioso (lo usa el nodo en vuelo)
         logger = getattr(self.server, 'access_log', None)
         if logger:
@@ -443,7 +439,6 @@ class _Handler(BaseHTTPRequestHandler):
             elif path == '/api/state':
                 snap = self.server.state.snapshot()
                 snap['commands_enabled'] = self.server.allow_commands
-                snap['token_required'] = bool(self.server.token)
                 self._json(HTTPStatus.OK, snap)
             elif path == '/api/maps':
                 self._json(HTTPStatus.OK, {'maps': self.server.list_maps()})
@@ -476,9 +471,6 @@ class _Handler(BaseHTTPRequestHandler):
             name = path[len('/api/cmd/'):]
             if self.headers.get('X-Panel') != '1':
                 self._json(HTTPStatus.FORBIDDEN, {'ok': False, 'message': 'falta la cabecera X-Panel: 1'})
-                return
-            if self.server.token and self.headers.get('X-Token') != self.server.token:
-                self._json(HTTPStatus.UNAUTHORIZED, {'ok': False, 'message': 'token incorrecto'})
                 return
             if not self.server.allow_commands:
                 self._json(HTTPStatus.FORBIDDEN, {'ok': False, 'message': 'panel en sólo lectura'})
@@ -515,20 +507,13 @@ class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, state, command_handler=None, host='0.0.0.0', port=8080, token='',
+    def __init__(self, state, command_handler=None, host='0.0.0.0', port=8080,
                  allow_commands=True, access_log=None, certfile=None, keyfile=None,
                  maps_lister=None):
         self.state = state
         self.command_handler = command_handler
         self.maps_lister = maps_lister   # () -> [{name, fecha, ...}] (prior_map.list_maps)
-        self.token = token or ''
         self.allow_commands = bool(allow_commands) and command_handler is not None
-        # Desde la red, con órdenes y sin token, cualquiera en el WiFi podía
-        # aterrizar el dron: se inventa un token y se muestra al arrancar.
-        self.token_generated = False
-        if self.allow_commands and not self.token and host not in LOOPBACK:
-            self.token = secrets.token_urlsafe(6)
-            self.token_generated = True
         self.access_log = access_log
         self._index_cache = None
         self._thread = None

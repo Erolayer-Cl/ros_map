@@ -63,7 +63,8 @@ funcionando como alias.
 
 El mapa 2D se ve en vivo en **https://<ip>:8443/**. El certificado es
 autofirmado: el navegador avisa la primera vez ("Avanzado" -> "Continuar").
-Si el panel escucha en la red, la clave (token) sale en el log.
+No pide clave. Los mismos botones desde la terminal: `rmap panel map`,
+`rmap panel abort`, `rmap panel` (estado). Todo en [docs/panel.md](docs/panel.md).
 
 ![](docs/img/panel_sala_https.png)
 

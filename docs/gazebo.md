@@ -356,7 +356,7 @@ con la cabecera `X-Panel: 1`.
 
 Seguridad: el panel puede mandar a despegar o aterrizar. Por defecto escucha
 en todas las interfaces (para verlo desde la notebook en la misma red). En una
-red que no es de confianza: `token:=<algo>` (la página lo pide) o
+red que no es de confianza (no hay token desde 2026-12, docs/panel.md):
 `host:=127.0.0.1` y un túnel `ssh -L 8443:localhost:8443 jetson`;
 `allow_commands:=false` lo deja de sólo lectura. Ver `config/dashboard.yaml`.
 

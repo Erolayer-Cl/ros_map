@@ -93,7 +93,6 @@ class DashboardNode(GuardedNodeMixin, Node):
         d('port', 8443)
         d('https', True)
         d('cert_dir', '')            # '' = ~/.ros_map/panel_cert
-        d('token', '')
         d('allow_commands', True)
         d('service_timeout', 5.0)
         d('route_timeout', 20.0)
@@ -146,16 +145,13 @@ class DashboardNode(GuardedNodeMixin, Node):
             if cert is None:
                 self.get_logger().warn('sin certificado: el panel queda en HTTP (sin cifrar)')
         self.server = DashboardServer(self.state, self._command, host=p('host'), port=int(p('port')),
-                                      token=p('token'), allow_commands=p('allow_commands'),
+                                      allow_commands=p('allow_commands'),
                                       maps_lister=lambda: list_maps(p('maps_dir')),
                                       certfile=cert[0] if cert else None,
                                       keyfile=cert[1] if cert else None).start()
         self.get_logger().info(
             f'panel en {self.server.url} (escuchando en {p("host")}:{p("port")}; '
             f'órdenes {"habilitadas" if self.server.allow_commands else "deshabilitadas"})')
-        if self.server.token_generated:
-            self.get_logger().warn(f'TOKEN DEL PANEL: {self.server.token}  (la página lo pide '
-                                   'la primera vez; fijarlo con el parámetro token)')
         if cert:
             self.get_logger().info('certificado autofirmado: el navegador avisa la primera vez; '
                                    '"Avanzado" -> "Continuar" (el cifrado es real)')

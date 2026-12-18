@@ -55,6 +55,14 @@ class SalaTest(unittest.TestCase):
         cfg = sala.load(_write('sala:\n  alutra: 2\n'))
         self.assertTrue(any('sala.alutra' in p for p in sala.problems(cfg)))
 
+    def test_token_viejo_del_panel_solo_avisa(self):
+        """Un sala.yaml de antes con `panel.token` sigue valiendo (el panel ya no lo usa)."""
+        cfg = sala.load(_write("panel:\n  token: 'abc'\n"))
+        self.assertEqual(sala.problems(cfg), [])
+        self.assertTrue(any('panel.token' in w for w in sala.obsolete_keys(cfg)))
+        self.assertNotIn('token', sala.panel_params(cfg))
+        self.assertEqual(sala.obsolete_keys(sala.load(None)), [])
+
     def test_valores_fuera_de_rango(self):
         cfg = sala.load(_write('sala:\n  velocidad: 9\n  area: [1, 1, 5, 5]\n'
                                'dron:\n  sensor: webcam\n'))

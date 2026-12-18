@@ -34,7 +34,6 @@ DEFAULTS = {
     'panel': {
         'puerto': 8443,
         'https': True,
-        'token': '',
     },
     'simulacion': {
         'escenario': '15_casa_cerrada',
@@ -120,9 +119,28 @@ def load(path=None):
     return _merge(DEFAULTS, user)
 
 
+# Claves que existieron y ya no se usan: un sala.yaml viejo que las tenga
+# sigue andando (sólo aviso), en vez de fallar como una clave mal escrita.
+OBSOLETE_KEYS = {
+    'panel.token': 'el panel ya no usa token (se quitó para las pruebas): se puede borrar la línea',
+}
+
+
+def obsolete_keys(cfg):
+    """Avisos por las claves de OBSOLETE_KEYS presentes en la config."""
+    out = []
+    for name, why in OBSOLETE_KEYS.items():
+        section, key = name.split('.')
+        if isinstance(cfg.get(section), dict) and key in cfg[section]:
+            out.append(f'{name}: {why}')
+    return out
+
+
 def _unknown_keys(user, base, prefix=''):
     for key, value in (user or {}).items():
         name = prefix + str(key)
+        if name in OBSOLETE_KEYS:
+            continue
         if key not in base:
             yield name
         elif isinstance(base[key], dict) and isinstance(value, dict):
@@ -181,8 +199,6 @@ def problems(cfg):
                                                  or prior.startswith('.'))):
         out.append(f'sala.mapa_previo: {prior!r}: nombre de un mapa guardado '
                    '(letras, números, _ . -) o vacío')
-    if not isinstance(p.get('token'), str):
-        out.append('panel.token: tiene que ser texto (vacío = se genera solo)')
     if not _one_of(cfg['simulacion'].get('dron'), SIM_SENSORS):
         out.append(f"simulacion.dron: {' | '.join(SIM_SENSORS)}")
     if not _one_of(cfg['simulacion'].get('posicion'), POSITIONS):
@@ -293,7 +309,7 @@ def mapper_params(cfg):
 
 def panel_params(cfg):
     p = cfg['panel']
-    return {'port': int(p['puerto']), 'https': bool(p['https']), 'token': str(p['token'])}
+    return {'port': int(p['puerto']), 'https': bool(p['https'])}
 
 
 def get_value(cfg, dotted):
@@ -339,6 +355,8 @@ def main(argv=None):
             return 1
     if args.revisar and not args.valor:
         print(f'✅ {args.archivo} OK')
+        for e in obsolete_keys(cfg):
+            print(f'⚠️  {e}')
         for e in flight:
             print(f'⚠️  el dron real no va a volar solo: {e}')
     return 0

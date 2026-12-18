@@ -635,3 +635,21 @@ activa como `nav.indoor`; con `false` (al aire libre) el GPS se permite.
 - **Dónde:** `uav_sim/demo_video.py`, `closed_loop.py` (`SimFrame`,
   `_call_frame_hook`), `rmap` (`demo`), `test/test_demo_video.py`,
   `docs/informe-mvp.md`, `docs/README.md`.
+
+**Nuevo (2026-12-18): rama `main`, panel sin token y `rmap panel`.**
+- **Qué:** las dos ramas (`claude/ros2-...-taoqhe` y `ccr-88dfc3da-9dyrez`)
+  quedan en `main`, que pasa a ser la por defecto. El panel ya no pide token.
+  `rmap panel [orden]` manda desde la terminal las mismas órdenes que los
+  botones y muestra el estado. Guía corta: `docs/panel.md`.
+- **Por qué:** pedido del usuario. El token cambiaba en cada arranque y sólo
+  salía en el log: en las pruebas entorpecía más de lo que protegía. Queda
+  `X-Panel: 1` (una página ajena no puede mandar órdenes) y, para el vuelo
+  real, red propia o `host: 127.0.0.1` + túnel SSH.
+- **Cómo:** `panel_cli.py` habla HTTP(S) con el panel como la página (stdlib,
+  sin ROS, certificado autofirmado sin verificar); órdenes de
+  `dashboard_core.COMMANDS`, las que llevan argumentos en `ORDER_ARGS`.
+  Un `panel.token` en un `sala.yaml` viejo sólo avisa (`sala.OBSOLETE_KEYS`).
+- **Dónde:** `uav_dashboard/dashboard_core.py`, `dashboard_node.py`,
+  `panel_cli.py`, `web/index.html`, `config/dashboard.yaml`,
+  `launch/dashboard.launch.py`, `uav_mission/sala.py`, `config/sala.yaml`,
+  `rmap` (`panel`), `test_dashboard.py`, `test_sala.py`, `docs/panel.md`.

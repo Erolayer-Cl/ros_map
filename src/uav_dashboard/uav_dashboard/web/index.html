@@ -184,7 +184,6 @@ const canvas = $("map"), ctx = canvas.getContext("2d");
 const COLORS = { plana: "#3d8bfd", irregular: "#ff9f1a", obstaculo: "#e64ec8" };
 const view = { n: 0, e: 0, scale: 30, follow: true, fitted: false };
 let S = null, mapImg = null, mapVersion = -1, hoverWall = null, lastOk = 0;
-let token = new URLSearchParams(location.search).get("token") || "";
 let showSectors = true;
 
 function fmt(v, unit = "", d = 1) { return (v === null || v === undefined) ? "—" : v.toFixed(d) + unit; }
@@ -376,12 +375,11 @@ function toast(text, bad) {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 3500);
 }
 async function sendCommand(btn, name, body) {
-  if (S && S.token_required && !token) { token = prompt("Token del panel") || ""; }
   btn.disabled = true;
   let j = { ok: false, message: "" };
   try {
     const r = await fetch("/api/cmd/" + name, { method: "POST",
-      headers: { "X-Panel": "1", "X-Token": token, "Content-Type": "application/json" },
+      headers: { "X-Panel": "1", "Content-Type": "application/json" },
       body: JSON.stringify(body || {}) });
     j = await r.json();
     toast(`${btn.textContent}: ${j.ok ? "OK" : "falló"} ${j.message || ""}`, !j.ok);

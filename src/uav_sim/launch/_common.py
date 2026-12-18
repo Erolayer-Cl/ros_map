@@ -36,7 +36,7 @@ def with_sala(cfg, overrides):
 
 
 def sala_panel(cfg):
-    """{'port', 'https', 'token'} del panel según sala.yaml."""
+    """{'port', 'https'} del panel según sala.yaml."""
     return sala_cfg.panel_params(cfg)
 
 

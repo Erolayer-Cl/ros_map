@@ -35,7 +35,6 @@ seguridad:
 panel:
   puerto: 8443             # https://<ip>:8443/
   https: true              # certificado autofirmado: el navegador avisa la 1.a vez
-  token: ''                # vacío = se genera uno y sale en el log del panel
 
 simulacion:
   escenario: 18_casa_obstaculos_movidos   # src/uav_sim/scenarios (16_casa_obstaculos: amueblada)

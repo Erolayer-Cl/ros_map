@@ -14,6 +14,12 @@
 #                              ([escenario] en sim/map/route: sólo para esa corrida)
 #   rmap stop                  corta todo (la misión aterriza primero)
 #
+# PANEL (lo mismo que los botones de la página, desde la terminal; docs/panel.md)
+#   rmap panel                 dirección del panel + estado de la misión
+#   rmap panel <orden>         map, pause, resume, cancel (volver), abort (aterrizar YA),
+#                              map_save, map_reset, map_load <mapa>, route n,e n,e ...
+#   rmap panel orders          lista de órdenes   (otra compu: PANEL_HOST=<ip> rmap panel ...)
+#
 # MAPAS
 #   rmap maps                  lista los mapas guardados (nombre, fecha, paredes)
 #   rmap view [mapa] [png|svg] abre la imagen de un mapa (sin nombre: el último)
@@ -43,15 +49,15 @@
 #   MAPAS_DIR (~/ros_map_mapas), PRUEBAS (~/ros_map_pruebas), VELOCIDAD (replay),
 #   PX4_SITL=1 (ensayar hitl en la compu con `STACK=0 scripts/launch_sim_gazebo.sh`
 #   corriendo en otra terminal).
-# El panel queda en https://<ip>:8443/ (puerto en sala.yaml). El navegador avisa
-# la primera vez porque el certificado es autofirmado: "Avanzado" -> "Continuar".
+# El panel queda en https://<ip>:8443/ (puerto en sala.yaml), sin token. El navegador
+# avisa la primera vez porque el certificado es autofirmado: "Avanzado" -> "Continuar".
 set -eo pipefail
 
 # readlink -f: `rmap install` lo enlaza desde ~/.local/bin; la raíz es la del archivo real.
 DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 MAPAS_DIR="${MAPAS_DIR:-$HOME/ros_map_mapas}"
 # Subcomandos (los usa el autocompletado de `rmap install`).
-COMANDOS="sim map route fake scenarios scenario stop maps view open demo drone hitl replay check build test cert install help"
+COMANDOS="sim map route fake scenarios scenario stop panel maps view open demo drone hitl replay check build test cert install help"
 # Nombres viejos en español (y sitl/gazebo): siguen andando pero no salen en la
 # ayuda ni en el autocompletado. Los mensajes del panel y de hitl.py ya usan los nuevos.
 declare -A ALIAS=(
@@ -94,6 +100,7 @@ aviso_panel() {
   local ip
   ip=$(hostname -I 2>/dev/null | awk '{print $1}')
   echo "🖥️  Panel: $proto://localhost:$(valor panel.puerto)/  (desde otra PC: $proto://${ip:-<ip>}:$(valor panel.puerto)/)"
+  echo "   Desde la terminal: rmap panel (estado) | rmap panel map | rmap panel abort | rmap panel orders"
 }
 
 # Nombre completo de un escenario a partir del nombre o de su número
@@ -545,6 +552,14 @@ PY
 
   cert)
     python3 -m uav_dashboard.certs
+    ;;
+
+  panel)
+    # Puerto y https de sala.yaml; PANEL_HOST para el panel de otra compu (el dron).
+    shift
+    http=(); [ "$(valor panel.https)" = "true" ] || http=(--http)
+    python3 -m uav_dashboard.panel_cli --host "${PANEL_HOST:-localhost}" \
+      --port "$(valor panel.puerto)" "${http[@]}" "$@"
     ;;
 
   *)

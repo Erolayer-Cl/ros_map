@@ -3,14 +3,13 @@
 # Abrir https://<ip>:8443/ desde cualquier navegador de la misma red. El
 # certificado es autofirmado (se crea solo en ~/.ros_map/panel_cert): el
 # navegador avisa la primera vez, se acepta y el cifrado es real.
-# El panel puede ordenar despegar, volver o aterrizar: si no se pone un token,
-# se inventa uno al arrancar y se muestra en el log (la página lo pide una vez).
+# El panel puede ordenar despegar, volver o aterrizar y NO pide token:
+# cualquiera en la misma red puede usarlo (docs/panel.md).
 /**:
   ros__parameters:
     host: 0.0.0.0
     port: 8443
     https: true             # false = HTTP sin cifrar
     cert_dir: ''            # '' = ~/.ros_map/panel_cert
-    token: ''               # '' = se inventa uno al arrancar (ver el log)
     allow_commands: true    # false = sólo mirar
     service_timeout: 5.0    # s esperando la respuesta de /mission/* o /map/*
